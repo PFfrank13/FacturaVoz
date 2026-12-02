@@ -2,7 +2,8 @@
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addLot, getProductLots, recordLoss, removeLot, type FormResult } from "@/app/erp/actions";
-import { activeLots, expiryBucket, lossExplainer, lossReasonHints, lossReasons, suggestedPrice, summarizeLosses, summarizeLots, type LossRow, type LotStatus } from "@/lib/erp/lots";
+import { RegisterLossButton } from "./ShrinkLive";
+import { activeLots, expiryBucket, lossExplainer, lossReasonHints, lossReasons, registrableReasons, suggestedPrice, summarizeLosses, summarizeLots, type LossRow, type LotStatus } from "@/lib/erp/lots";
 
 const empty: FormResult = { ok: false, message: "" };
 const fmt = (value: number, currency: string) => new Intl.NumberFormat("es-PE", { style: "currency", currency }).format(value);
@@ -51,7 +52,7 @@ export function ExpiryOverview({ org, lots, losses, currency, salesTotal, canEdi
       <div style={{ "--tone": "#6fb7ff" } as React.CSSProperties}><span>Vencen este mes</span><strong>{sum.mes.count ? `${qty(sum.mes.units)} u.` : "Nada"}</strong><small>{sum.mes.count ? fmt(sum.mes.value, currency) : "próximos 30 días tranquilos"}</small></div>
     </div>
 
-    {canEdit && products.length > 0 && <RegisterLoss org={org} products={products} currency={currency} />}
+    {canEdit && <div className="fv-actions-row"><RegisterLossButton org={org} products={products} currency={currency} /></div>}
 
     <h3 className="fv-section-title">Por vencer</h3>
     <p className="fv-caption">Véndelos primero o retíralos a tiempo. Se calcula con tus compras: se asume que vendes primero lo que vence antes.</p>
@@ -74,28 +75,6 @@ export function ExpiryOverview({ org, lots, losses, currency, salesTotal, canEdi
   </section>;
 }
 
-
-/** «Registrar una merma» (v3.10): any product with stock, in three steps — which product, why, how many. */
-export function RegisterLoss({ org, products, currency }: { org: string; products: LossProduct[]; currency: string }) {
-  const [picking, setPicking] = useState(false);
-  const [query, setQuery] = useState("");
-  const [chosen, setChosen] = useState<LossProduct | null>(null);
-  const found = query.trim() ? products.filter(p => p.name.toLocaleLowerCase("es").includes(query.trim().toLocaleLowerCase("es"))).slice(0, 12) : products.slice(0, 12);
-  return <div className="fv-loss-start">
-      {!picking && !chosen && <button className="fv-button" onClick={() => setPicking(true)}>− Registrar una merma</button>}
-      {picking && !chosen && <div className="fv-create">
-        <h3>¿Qué producto se perdió?</h3>
-        <label className="fv-search"><span>Buscar producto</span><input type="search" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Nombre del producto…" /></label>
-        <ul className="fv-lines">{found.map(p => <li key={p.id}><button type="button" className="fv-link" onClick={() => { setChosen(p); setPicking(false); }}>{p.name}</button><span>Stock {qty(p.stock)}</span></li>)}</ul>
-        {!found.length && <p className="fv-muted">Ningún producto con stock coincide.</p>}
-        <button type="button" className="fv-button secondary" onClick={() => { setPicking(false); setQuery(""); }}>Cancelar</button>
-      </div>}
-      {chosen && <div className="fv-create">
-        <header className="fv-report-head"><h3>Registrar merma · {chosen.name}</h3><button type="button" className="fv-icon-button" aria-label="Cerrar" onClick={() => setChosen(null)}>✕</button></header>
-        <LossForm org={org} productId={chosen.id} stock={chosen.stock} lots={[]} unitCost={chosen.unit_cost} unit={chosen.unit} currency={currency} onDone={() => { setChosen(null); setQuery(""); }} />
-      </div>}
-    </div>;
-}
 
 /** What expires in the next 30 days, most urgent first, with the suggested markdown and «sacar del stock». */
 export function ExpiryList({ org, lots, currency, canEdit }: { org: string; lots: LotStatus[]; currency: string; canEdit: boolean }) {
@@ -142,7 +121,7 @@ export function LossForm({ org, productId, stock, lots, defaults, onDone, unitCo
     <input type="hidden" name="product_id" value={productId} />
     <input type="hidden" name="reason" value={reason} />
     <fieldset className="fv-reasons"><legend>¿Por qué ya no se puede vender?</legend>
-      {(Object.keys(lossReasons) as (keyof typeof lossReasons)[]).map(k => <button type="button" key={k} className="fv-reason" aria-pressed={reason === k} onClick={() => setReason(k)}>
+      {registrableReasons.map(k => <button type="button" key={k} className="fv-reason" aria-pressed={reason === k} onClick={() => setReason(k)}>
         <b aria-hidden="true">{reasonIcon[k]}</b><strong>{lossReasons[k]}</strong><small>{lossReasonHints[k]}</small>
       </button>)}
     </fieldset>

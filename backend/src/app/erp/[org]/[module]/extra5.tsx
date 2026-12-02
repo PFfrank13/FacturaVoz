@@ -4,7 +4,7 @@ import type { workspaceContext } from "@/lib/erp/context";
 import { money } from "@/lib/schemas";
 import { can, hasFeature } from "@/lib/erp/access";
 import LiveRefresh from "@/components/erp/LiveRefresh";
-import { ExpiryList, RegisterLoss } from "@/components/erp/lazy";
+import { ExpiryList, MonthLossCard, RecentLosses, RegisterLossButton } from "@/components/erp/lazy";
 import { lossExplainer, lossReasons, summarizeLots, type LossReason, type LotStatus } from "@/lib/erp/lots";
 import { antiShrinkPlan, lastMonths, levelText, limaMonth, lossValue, shrinkControl, shrinkOverview, shrinkRoutine, weekdayNames, type ShrinkRow } from "@/lib/erp/shrink";
 import { suggestOrder, type Velocity } from "@/lib/erp/purchases";
@@ -89,7 +89,7 @@ export async function renderExtra5(id: string, c: Ctx, org: string, title: strin
       c.db.from("organization_members").select("user_id,display_name").eq("org_id", org),
       finance ? c.db.rpc("sales_summary", { p_org: org, p_from: `${months[5]}-01`, p_to: nextMonth(months[5]), p_currency: cur }) : Promise.resolve({ data: null }),
       finance ? c.db.rpc("sales_summary", { p_org: org, p_from: `${months[4]}-01`, p_to: nextMonth(months[4]), p_currency: cur }) : Promise.resolve({ data: null }),
-      c.db.from("products").select("id,name,category,stock,unit,unit_cost").eq("org_id", org).eq("active", true).gt("stock", 0).order("name").limit(3000),
+      c.db.from("products").select("id,name,category,stock,unit,unit_cost,barcode").eq("org_id", org).eq("active", true).gt("stock", 0).order("name").limit(3000),
       hasPlan && tab === "plan" ? c.db.rpc("product_velocity", { p_org: org, p_days: 30 }) : Promise.resolve({ data: [] }),
     ]);
     if (lotRes.error) return <>{heading(`MERCADERÍA / ${name}`, title, "", org)}{failed("las mermas")}</>;
@@ -102,8 +102,8 @@ export async function renderExtra5(id: string, c: Ctx, org: string, title: strin
       return { id: r.id, product_id: r.product_id, product_name: p?.name ?? "Producto", category: p?.category ?? null, quantity: n(r.quantity), reason: r.reason,
         unit_cost: r.unit_cost == null ? null : n(r.unit_cost), created_at: r.created_at, user_id: r.user_id, user_name: r.user_id ? names.get(r.user_id) ?? null : null, note: r.note };
     });
-    type StockP = { id: string; name: string; category: string | null; stock: number | string; unit: string; unit_cost: number | string | null };
-    const stockProducts = ((stockRes.data ?? []) as StockP[]).map(p => ({ id: p.id, name: p.name, category: p.category, stock: n(p.stock), unit: p.unit, unit_cost: p.unit_cost == null ? null : n(p.unit_cost) }));
+    type StockP = { id: string; name: string; category: string | null; stock: number | string; unit: string; unit_cost: number | string | null; barcode: string | null };
+    const stockProducts = ((stockRes.data ?? []) as StockP[]).map(p => ({ id: p.id, name: p.name, category: p.category, stock: n(p.stock), unit: p.unit, unit_cost: p.unit_cost == null ? null : n(p.unit_cost), barcode: p.barcode }));
     const sales = (s: { data: unknown }) => s.data ? n((s.data as { sales_total?: number | string }).sales_total) : null;
     const o = shrinkOverview(rows, nowIso, { thisMonth: sales(salesNow), lastMonth: sales(salesPrev) });
     const tabs = [["resumen", "Resumen"], ["historial", "Historial"], ["vencer", "Por vencer"],
@@ -115,6 +115,9 @@ export async function renderExtra5(id: string, c: Ctx, org: string, title: strin
     const reasonIcon: Record<string, string> = { vencido: "⌛", danado: "💥", robo: "🔍", consumo: "☕", canje: "↩", otro: "✎" };
     const when = (iso: string) => new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(iso));
 
+    // The 10 latest of this month, for «Últimas mermas» (the live list adds a new one the moment it is saved).
+    const recent = rows.filter(r => limaMonth(r.created_at) === o.month).slice(0, 10)
+      .map(r => ({ id: r.id, product_name: r.product_name, quantity: r.quantity, reason: r.reason, unit_cost: r.unit_cost, created_at: r.created_at, note: r.note, user_name: r.user_name }));
     let body: React.ReactNode;
     if (tab === "historial") {
       const period = ["mes", "pasado", "3m", "6m"].includes(search.periodo ?? "") ? search.periodo! : "mes";
@@ -198,11 +201,13 @@ export async function renderExtra5(id: string, c: Ctx, org: string, title: strin
       const maxTrend = Math.max(1, ...o.trend.map(t => t.total));
       body = <>
         <div className="fv-kpis fv-kpis-4">
-          <div style={tone(levelTone)}><span>Perdiste este mes</span><strong>{fmt(o.total)}</strong><small>{o.level ? `${levelText[o.level]}: ${o.share} % de lo vendido` : o.count ? `${o.count} mermas` : "nada registrado"}</small></div>
+          <MonthLossCard total={o.total} count={o.count} tone={levelTone} currency={cur} recent={recent}
+            caption={o.level ? `${levelText[o.level]}: ${o.share} % de lo vendido` : o.count ? `${o.count} ${o.count === 1 ? "merma" : "mermas"}` : "nada registrado"} />
           <div style={tone("#a98bff")}><span>Mermas del mes</span><strong>{o.count}</strong><small>{o.uncosted ? `${o.uncosted} sin costo` : "todas con costo"}</small></div>
           <div style={tone(o.change != null && o.change > 0 ? "#ff6b6b" : "#3ee6b0")}><span>Vs. mes pasado</span><strong>{o.change == null ? "—" : `${o.change > 0 ? "▲" : o.change < 0 ? "▼" : ""} ${Math.abs(o.change)} %`}</strong><small>el mes pasado {fmt(o.lastTotal)}</small></div>
           <div style={tone("#6fb7ff")}><span>Meta</span><strong>menos de 1 %</strong><small>{o.share != null ? `hoy vas en ${o.share} %` : "de lo que vendes"}</small></div>
         </div>
+        <RecentLosses rows={recent} currency={cur} historyHref={`/erp/${org}/vencimientos?ver=historial`} />
         <section className="fv-create fv-cash-card" style={{ marginBottom: 12 }}><h3>¿Qué es una merma?</h3><p>{lossExplainer}</p>
           <p className="fv-caption">¿Qué es normal? En una bodega bien cuidada la merma es menos del 1 % de lo que vendes. Entre 1 y 2 %, atención. Más de 2 %, se está yendo plata.</p></section>
         <div className="fv-two">
@@ -220,8 +225,10 @@ export async function renderExtra5(id: string, c: Ctx, org: string, title: strin
         </div> : owner ? <div style={{ marginTop: 12 }}>{locked("Pro", "El análisis de 6 meses y por categoría, y tu plan anti-mermas: qué hacer esta semana, producto por producto y en soles.")}</div> : null}
       </>;
     }
-    return <>{heading(`MERCADERÍA / ${name}`, title, "Lo que se perdió (vencido, roto, robado o usado), por qué, y cómo dejar de perderlo.", org, liveInventory)}
-      {canEdit && stockProducts.length > 0 && <RegisterLoss org={org} products={stockProducts} currency={cur} />}
+    // «+ Registrar merma» arriba a la derecha, junto a «En vivo» (v3.10.1).
+    return <><section className="fv-heading"><div className="fv-heading-row"><p className="fv-eyebrow">MERCADERÍA / {name}</p>
+        <span className="fv-heading-actions"><LiveRefresh org={org} tables={liveInventory} />{canEdit && <RegisterLossButton org={org} products={stockProducts} currency={cur} />}</span></div>
+        <h1>{title}</h1><p>Lo que se perdió (vencido, roto, robado o usado), por qué, y cómo dejar de perderlo.</p></section>
       <nav className="fv-chips fv-tabs" aria-label="Apartados de mermas">{tabs.map(([k, l]) => <Link key={k} className="fv-chip" aria-pressed={tab === k} href={`/erp/${org}/vencimientos${k === "resumen" ? "" : `?ver=${k}`}`}>{l}</Link>)}</nav>
       {body}
     </>;

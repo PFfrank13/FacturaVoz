@@ -16,7 +16,7 @@ import { limaLocalToIso } from "@/lib/erp/rubros";
 import { couponProblemAt, priceCart, type PosCoupon, type PosPromo, type Wholesale } from "@/lib/erp/pos";
 import { purchaseProblem, toCents, type PurchaseLine } from "@/lib/erp/purchases";
 import { mergeKardex, type KardexEntry } from "@/lib/erp/kardex";
-import { lossProblem, type LotStatus } from "@/lib/erp/lots";
+import { lossProblem, registrableReasons, type LotStatus } from "@/lib/erp/lots";
 import { cleanCategory } from "@/lib/erp/categories";
 import { couponProblem, promoProblem } from "@/lib/erp/loyalty";
 import { newShelfPrice, pricingProblem, withTax, withoutTax, type PriceMode } from "@/lib/erp/pricing";
@@ -471,6 +471,45 @@ export async function recordLoss(org: string, stock: number | null, _previous: F
   if (error) return { ok: false, message: dbMessage(error.message, "No se pudo registrar la merma. Inténtalo de nuevo: no se duplicará.") };
   revalidatePath(`/erp/${org}`, "layout");
   return { ok: true, message: "Merma registrada: el stock ya bajó también en el móvil." };
+}
+
+/** A shrinkage entry just saved, so the page shows it at once (before the live refresh arrives). */
+export type SavedLoss = { id: string; product_id: string; product_name: string; quantity: number; reason: string; note: string | null;
+  unit_cost: number | null; created_at: string; stock_after: number };
+
+/**
+ * «+ Registrar merma» (v3.10.1, same form as the app): product, quantity, reason and note. The database lowers the
+ * stock and records the date and the product's unit cost in one locked step; the same request_id never counts twice.
+ */
+export async function registerLoss(org: string, form: FormData): Promise<FormResult & { loss?: SavedLoss }> {
+  const ctx = await inventoryContext(org);
+  if (!ctx.c) return { ok: false, message: ctx.error };
+  const parsed = lossSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { ok: false, message: "Elige el producto, la cantidad y el motivo." };
+  const d = parsed.data;
+  if (!(registrableReasons as readonly string[]).includes(d.reason)) return { ok: false, message: "Elige el motivo de la merma." };
+  const quantity = parseAmount(d.quantity);
+  // Stock checked against the database itself (never a number sent by the browser).
+  const { data: product } = await ctx.c.db.from("products").select("stock").eq("org_id", org).eq("id", d.product_id).maybeSingle();
+  const stock = product == null || (product as { stock: number | string | null }).stock == null ? null : Number((product as { stock: number | string }).stock);
+  const problem = lossProblem(quantity, d.reason, d.note, stock);
+  if (problem) return { ok: false, message: problem };
+  const { data, error } = await ctx.c.db.rpc("record_loss", {
+    p_org: org, p_request_id: d.request_id, p_product: d.product_id, p_quantity: Math.round(quantity! * 100) / 100,
+    p_reason: d.reason, p_lot: d.lot_id || null, p_note: d.note || null,
+  });
+  if (error) return { ok: false, message: dbMessage(error.message, "No se pudo registrar la merma. Inténtalo de nuevo: no se duplicará.") };
+  const row = (Array.isArray(data) ? data[0] : data) as { loss_id: string; stock_after: number | string } | null;
+  revalidatePath(`/erp/${org}`, "layout");
+  if (!row?.loss_id) return { ok: true, message: "Merma registrada." };
+  const { data: saved } = await ctx.c.db.from("stock_losses").select("id,product_id,quantity,reason,note,unit_cost,created_at,product:products(name)")
+    .eq("org_id", org).eq("id", row.loss_id).maybeSingle();
+  const s = saved as { id: string; product_id: string; quantity: number | string; reason: string; note: string | null; unit_cost: number | string | null; created_at: string; product: { name: string } | { name: string }[] | null } | null;
+  const productName = s ? (Array.isArray(s.product) ? s.product[0]?.name : s.product?.name) ?? "Producto" : "Producto";
+  const loss: SavedLoss | undefined = s ? { id: s.id, product_id: s.product_id, product_name: productName, quantity: Number(s.quantity), reason: s.reason, note: s.note,
+    unit_cost: s.unit_cost == null ? null : Number(s.unit_cost), created_at: s.created_at, stock_after: Number(row.stock_after) } : undefined;
+  const lost = loss?.unit_cost != null ? ` · pérdida S/ ${(loss.quantity * loss.unit_cost).toFixed(2)}` : "";
+  return { ok: true, message: `Merma registrada: −${loss?.quantity ?? quantity} ${productName}${lost}. Quedan ${Number(row.stock_after)} en stock.`, loss };
 }
 
 const lotSchema = z.object({ expires_on: z.iso.date(), quantity: z.string().max(20), lot_code: optional(40).default("") });

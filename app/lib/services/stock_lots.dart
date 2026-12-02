@@ -8,12 +8,16 @@ import '../errors.dart';
 
 const lossReasons = <String, String>{
   'vencido': 'Vencido',
-  'danado': 'Dañado o roto',
-  'robo': 'Robo o faltante',
+  'danado': 'Roto / Dañado',
+  'robo': 'Robo / Extravío',
   'consumo': 'Consumo interno',
   'canje': 'Devuelto al proveedor',
   'otro': 'Otro motivo',
 };
+
+/// Los motivos que se eligen al registrar una merma (v3.10.1, iguales en la app y la web). «Devuelto al proveedor» y
+/// «Otro motivo» siguen existiendo solo para leer las mermas antiguas.
+const registrableReasons = ['vencido', 'danado', 'robo', 'consumo'];
 
 /// Qué significa cada motivo, en palabras del dueño (v3.10). Mismo texto que la web (lib/erp/lots.ts).
 const lossReasonHints = <String, String>{
@@ -133,7 +137,7 @@ String? lossProblem(double? quantity, String reason, String note, double? stock)
   if (quantity == null || quantity <= 0 || (quantity * 100 - (quantity * 100).round()).abs() > 1e-6) {
     return 'Escribe una cantidad mayor que cero, con hasta 2 decimales.';
   }
-  if (quantity > stock) return 'La merma no puede superar el stock actual (${stock.toStringAsFixed(stock == stock.roundToDouble() ? 0 : 2)}).';
+  if (quantity > stock) return 'No puede ser mayor al stock disponible (${stock.toStringAsFixed(stock == stock.roundToDouble() ? 0 : 2)}). La merma no puede superar el stock actual.';
   if (!lossReasons.containsKey(reason)) return 'Elige el motivo de la merma.';
   if (reason == 'otro' && note.trim().isEmpty) return 'Escribe el motivo de la merma.';
   if (note.trim().length > 200) return 'La nota admite hasta 200 caracteres.';

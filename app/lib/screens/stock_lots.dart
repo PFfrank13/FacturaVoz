@@ -155,13 +155,14 @@ class _StockLotsScreenState extends State<StockLotsScreen> with LiveReload<Stock
     }
   }
 
-  Future<void> _register() async {
-    final p = await showModalBottomSheet<Product>(
-      context: context, isScrollControlled: true, showDragHandle: true,
-      builder: (_) => const _StockProductPicker(),
-    );
-    if (p == null || !mounted) return;
-    if (await showLossSheet(context, productId: p.id, productName: p.name, stock: p.stock, unitCost: p.unitCost, unit: p.unit) == true) await _load();
+  /// «+ Registrar merma»: la merma aparece al instante en «Merma de este mes» y «Últimas mermas»; luego se confirma
+  /// con los datos del servidor.
+  Future<void> _register() async => _added(await showRegisterLoss(context));
+
+  Future<void> _added(ShrinkRow? row) async {
+    if (row == null || !mounted) return;
+    setState(() => _rows = [row, ..._rows]);
+    await _load();
   }
 
   @override
@@ -183,15 +184,23 @@ class _StockLotsScreenState extends State<StockLotsScreen> with LiveReload<Stock
                   for (final t in tabs) RefreshIndicator(onRefresh: _load, child: RetailResponsiveFrame(maxWidth: 1040, child: t.$2)),
                 ])),
               ]);
+    // «+ Registrar merma» arriba a la derecha (como en la web, junto a «En vivo»).
+    final register = _canEdit
+        ? Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton.icon(key: const ValueKey('register-loss'), onPressed: _register, icon: const Icon(Icons.add_rounded), label: const Text('Registrar merma')),
+          )
+        : null;
     return DefaultTabController(
       length: tabs.length,
       child: Scaffold(
         backgroundColor: widget.embedded ? Colors.transparent : null,
-        appBar: widget.embedded ? null : AppBar(title: const Text('Mermas')),
-        floatingActionButton: _canEdit && _lots != null
-            ? FloatingActionButton.extended(onPressed: _register, icon: const Icon(Icons.remove_circle_outline_rounded), label: const Text('Registrar merma'))
-            : null,
-        body: body,
+        appBar: widget.embedded ? null : AppBar(title: const Text('Mermas'), actions: [
+          if (register != null) register,
+        ]),
+        body: widget.embedded && register != null
+            ? Column(children: [Align(alignment: Alignment.centerRight, child: Padding(padding: const EdgeInsets.fromLTRB(16, 8, 8, 0), child: register)), Expanded(child: body)])
+            : body,
       ),
     );
   }
@@ -270,11 +279,13 @@ class _SummaryTab extends StatelessWidget {
       RetailVisual.hero(
         context: context,
         chapter: RetailChapter.inventory,
-        eyebrow: 'Mermas · ${monthLabel(o.month)}',
-        title: o.total > 0 ? 'Este mes perdiste ${money(o.total, _cur)}' : o.count > 0 ? 'Mermas sin costo registrado' : 'Sin mermas este mes',
+        eyebrow: 'Merma de este mes · ${monthLabel(o.month)}',
+        title: money(o.total, _cur),
         subtitle: o.level != null
             ? '${levelText[o.level]}: es el ${o.share!.toStringAsFixed(1)} % de lo que vendiste.'
-            : 'Registra todo lo que se pierde: así sabes cuánto dinero se va y dónde frenarlo.',
+            : o.count == 0
+                ? 'Sin mermas este mes. Registra todo lo que se pierde: así sabes cuánto dinero se va y dónde frenarlo.'
+                : o.total == 0 ? 'Hay mermas sin costo: pon el costo de compra de esos productos.' : 'Lo que se perdió este mes, al costo.',
         icon: Icons.remove_shopping_cart_rounded,
         footer: Row(children: [
           Expanded(child: RetailVisual.microStat('Mermas del mes', '${o.count}')),
@@ -294,6 +305,8 @@ class _SummaryTab extends StatelessWidget {
             style: TextStyle(fontWeight: FontWeight.w700, color: _levelColor(o.level)))),
         ])),
       ],
+      _section(context, 'Últimas mermas', 'Lo último que se registró este mes'),
+      _RecentLosses(rows: state._rows.where((r) => limaMonth(r.createdAt) == o.month).take(10).toList()),
       _section(context, '¿Qué es una merma?'),
       SoftCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text(lossExplainer),
@@ -335,6 +348,39 @@ class _SummaryTab extends StatelessWidget {
         const _LockedCard(plan: 'Pro', what: _planPitch),
       ],
     ]);
+  }
+}
+
+/// «Últimas mermas»: el historial visible en el Resumen; la recién registrada aparece arriba al instante.
+class _RecentLosses extends StatelessWidget {
+  const _RecentLosses({required this.rows});
+  final List<ShrinkRow> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    if (rows.isEmpty) {
+      return Text('Aún no hay mermas registradas este mes. Usa «+ Registrar merma» arriba a la derecha.', style: t.textTheme.bodyMedium);
+    }
+    return SoftCard(padding: const EdgeInsets.fromLTRB(16, 6, 12, 6), child: Column(children: [
+      for (final r in rows)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: CircleAvatar(backgroundColor: t.colorScheme.errorContainer, child: Icon(lossReasonIcon(r.reason), size: 20, color: t.colorScheme.onErrorContainer)),
+          title: Text(r.productName, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text('${lossReasons[r.reason] ?? r.reason} · ${dayMonthYear(r.createdAt.toLocal())} '
+              '${r.createdAt.toLocal().hour.toString().padLeft(2, '0')}:${r.createdAt.toLocal().minute.toString().padLeft(2, '0')}'
+              '${r.note == null ? '' : ' · ${r.note}'}', maxLines: 2, overflow: TextOverflow.ellipsis),
+          trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text('−${qtyText(r.quantity)}', style: TextStyle(fontWeight: FontWeight.w800, color: t.colorScheme.error)),
+            Text(r.unitCost == null ? 'sin costo' : money(lossValue(r), _cur), style: t.textTheme.bodySmall),
+          ]),
+        ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(onPressed: () => DefaultTabController.of(context).animateTo(1), child: const Text('Ver todo el historial')),
+      ),
+    ]));
   }
 }
 
@@ -698,73 +744,6 @@ class _LockedTab extends StatelessWidget {
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 120), children: [_LockedCard(plan: plan, what: what)]);
 }
 
-/// Productos que se pueden dar de baja: los que controlan stock y tienen algo en el anaquel.
-class _StockProductPicker extends StatefulWidget {
-  const _StockProductPicker();
-
-  @override
-  State<_StockProductPicker> createState() => _StockProductPickerState();
-}
-
-class _StockProductPickerState extends State<_StockProductPicker> {
-  List<Product>? _all;
-  String? _error;
-  String _q = '';
-
-  @override
-  void initState() {
-    super.initState();
-    Repo.listProducts(activeOnly: true).then((r) {
-      if (mounted) setState(() => _all = r.where((p) => p.tracksStock && (p.stock ?? 0) > 0).toList());
-    }).catchError((Object e) {
-      if (mounted) setState(() => _error = friendly(e));
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    final q = _q.trim().toLowerCase();
-    final list = (_all ?? const <Product>[]).where((p) => q.isEmpty || p.name.toLowerCase().contains(q)).toList();
-    return SizedBox(
-      height: MediaQuery.of(context).size.height * .75,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, 12 + MediaQuery.of(context).viewInsets.bottom),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('¿Qué producto se perdió?', style: t.textTheme.titleLarge),
-          const SizedBox(height: 12),
-          TextField(
-            autofocus: true,
-            onChanged: (v) => setState(() => _q = v),
-            decoration: const InputDecoration(hintText: 'Buscar producto', prefixIcon: Icon(Icons.search_rounded), isDense: true),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: _error != null
-                ? Center(child: Text(_error!, textAlign: TextAlign.center))
-                : _all == null
-                    ? const SkeletonList(count: 4)
-                    : _all!.isEmpty
-                        ? const EmptyState(title: 'Ningún producto con stock', body: 'Las mermas se registran sobre productos que controlan stock y tienen unidades.')
-                        : ListView.builder(
-                            itemCount: list.length,
-                            itemBuilder: (_, i) {
-                              final p = list[i];
-                              return ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                trailing: Text('Stock ${qtyText(p.stock ?? 0)}', style: t.textTheme.bodySmall),
-                                onTap: () => Navigator.pop(context, p),
-                              );
-                            },
-                          ),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
 class _LotTile extends StatelessWidget {
   const _LotTile({required this.lot, required this.canEdit, required this.onChanged});
   final LotStatus lot;
@@ -815,71 +794,117 @@ class _LotTile extends StatelessWidget {
   }
 }
 
-/// Formulario de merma: ¿por qué? (tarjetas grandes con explicación) → ¿cuántos? → lo que se pierde, antes de guardar.
-/// [stock] null = el servidor valida contra el stock real. Devuelve true si se registró.
-Future<bool?> showLossSheet(BuildContext context, {
-  required String productId, required String productName, required double? stock, List<LotStatus> lots = const [],
-  String reason = 'vencido', double? quantity, String? lotId, double? unitCost, String unit = 'NIU',
+/// «+ Registrar merma» (v3.10.1), el mismo formulario que la web:
+///   1. Producto (buscador por nombre o código, con su stock) · 2. Cantidad (nunca más que el stock)
+///   3. Motivo (Vencido, Roto / Dañado, Robo / Extravío, Consumo interno) · 4. Observación / nota (opcional).
+/// Al guardar, la base descuenta el stock y registra la fecha y el costo unitario en un solo paso.
+/// Devuelve la merma registrada (para mostrarla al instante) o null si se cerró sin guardar.
+Future<ShrinkRow?> showRegisterLoss(BuildContext context, {
+  String? productId, String? productName, double? stock, double? unitCost, String unit = 'NIU',
+  List<LotStatus> lots = const [], String reason = 'vencido', double? quantity, String? lotId,
 }) {
-  return showModalBottomSheet<bool>(
-    context: context, isScrollControlled: true, showDragHandle: true,
-    builder: (_) => _LossSheet(productId: productId, productName: productName, stock: stock, lots: lots, reason: reason, quantity: quantity, lotId: lotId, unitCost: unitCost, unit: unit),
+  return showDialog<ShrinkRow>(
+    context: context,
+    builder: (_) => _LossDialog(
+      preset: productId == null ? null : (id: productId, name: productName ?? 'Producto', stock: stock, unitCost: unitCost, unit: unit),
+      lots: lots, reason: registrableReasons.contains(reason) ? reason : 'vencido', quantity: quantity, lotId: lotId,
+    ),
   );
 }
 
-class _LossSheet extends StatefulWidget {
-  const _LossSheet({required this.productId, required this.productName, required this.stock, required this.lots, required this.reason, this.quantity, this.lotId, this.unitCost, this.unit = 'NIU'});
-  final String productId;
-  final String productName;
-  final double? stock;
+/// Compatibilidad: true si se registró.
+Future<bool?> showLossSheet(BuildContext context, {
+  required String productId, required String productName, required double? stock, List<LotStatus> lots = const [],
+  String reason = 'vencido', double? quantity, String? lotId, double? unitCost, String unit = 'NIU',
+}) async =>
+    (await showRegisterLoss(context, productId: productId, productName: productName, stock: stock, unitCost: unitCost, unit: unit,
+        lots: lots, reason: reason, quantity: quantity, lotId: lotId)) != null;
+
+typedef _Pick = ({String id, String name, double? stock, double? unitCost, String unit});
+
+class _LossDialog extends StatefulWidget {
+  const _LossDialog({this.preset, required this.lots, required this.reason, this.quantity, this.lotId});
+  final _Pick? preset;
   final List<LotStatus> lots;
   final String reason;
   final double? quantity;
   final String? lotId;
-  final double? unitCost;
-  final String unit;
 
   @override
-  State<_LossSheet> createState() => _LossSheetState();
+  State<_LossDialog> createState() => _LossDialogState();
 }
 
-class _LossSheetState extends State<_LossSheet> {
+class _LossDialogState extends State<_LossDialog> {
   late final _qty = TextEditingController(text: widget.quantity == null ? '' : qtyText(widget.quantity!));
   final _note = TextEditingController();
+  final _search = TextEditingController();
   late String _reason = widget.reason;
   late String? _lot = widget.lotId;
+  late _Pick? _product = widget.preset;
+  List<_Pick>? _products;
+  Map<String, String> _codes = const {};
+  String? _loadError;
   final String _requestId = Repo.newRequestId(); // el mismo id en reintentos: nunca descuenta dos veces
   bool _busy = false;
   String? _error;
 
-  double? get _limit => widget.stock ?? widget.lots.where((l) => l.lotId == _lot).map((l) => l.remaining).firstOrNull;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.preset == null) _loadProducts();
+  }
+
+  Future<void> _loadProducts() async {
+    try {
+      final res = await Future.wait<Object>([
+        Repo.listProducts(activeOnly: true),
+        V2Repo.productExtras().catchError((Object _) => const <String, Map<String, dynamic>>{}),
+      ]);
+      final extras = res[1] as Map<String, Map<String, dynamic>>;
+      if (!mounted) return;
+      setState(() {
+        _products = [
+          for (final p in res[0] as List<Product>)
+            if (p.tracksStock && (p.stock ?? 0) > 0) (id: p.id, name: p.name, stock: p.stock, unitCost: p.unitCost, unit: p.unit),
+        ];
+        _codes = {for (final e in extras.entries) e.key: (e.value['barcode'] ?? '').toString()};
+      });
+    } catch (e) {
+      if (mounted) setState(() => _loadError = friendly(e));
+    }
+  }
 
   @override
   void dispose() {
     _qty.dispose();
     _note.dispose();
+    _search.dispose();
     super.dispose();
   }
 
-  void _step(double d) {
-    final next = ((parseDecimal(_qty.text) ?? 0) + d).clamp(0, _limit ?? 1e9).toDouble();
-    setState(() => _qty.text = qtyText(next));
-  }
+  /// Tope: el stock del producto o, si viene de un lote, lo que queda de ese lote. null = lo valida el servidor.
+  double? get _limit => _product?.stock ?? widget.lots.where((l) => l.lotId == _lot).map((l) => l.remaining).firstOrNull;
 
   Future<void> _save() async {
     if (_busy) return;
+    final p = _product;
+    if (p == null) return setState(() => _error = 'Elige el producto.');
     final q = parseDecimal(_qty.text);
     final problem = lossProblem(q, _reason, _note.text, _limit ?? 1e9);
     if (problem != null) return setState(() => _error = problem);
     setState(() { _busy = true; _error = null; });
     try {
-      final left = await StockLotsRepo.recordLoss(requestId: _requestId, productId: widget.productId, quantity: q!, reason: _reason, lotId: _lot, note: _note.text);
+      final left = await StockLotsRepo.recordLoss(requestId: _requestId, productId: p.id, quantity: q!, reason: _reason, lotId: _lot, note: _note.text);
       Haptics.success();
       LiveCache.clear();
       AppState.instance.bump();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Merma registrada. Te quedan ${qtyText(left)} en stock.')));
-      Navigator.pop(context, true);
+      final lost = p.unitCost == null ? '' : ' · pérdida ${money(q * p.unitCost!, _cur)}';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Merma registrada: −${qtyText(q)} ${p.name}$lost. Quedan ${qtyText(left)} en stock.')));
+      Navigator.pop(context, ShrinkRow(
+        id: 'local-$_requestId', productId: p.id, productName: p.name, quantity: q, reason: _reason, unitCost: p.unitCost,
+        createdAt: DateTime.now().toUtc(), userId: null, userName: Access.instance.displayName, note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+      ));
     } catch (e) {
       if (mounted) setState(() { _busy = false; _error = friendly(e); });
     }
@@ -888,120 +913,134 @@ class _LossSheetState extends State<_LossSheet> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
+    final p = _product;
     final q = parseDecimal(_qty.text);
     final limit = _limit;
-    final u = widget.unit == 'KGM' ? 'kg' : (q == 1 ? 'unidad' : 'unidades');
-    final lost = q == null || q <= 0 || widget.unitCost == null ? null : q * widget.unitCost!;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(24, 0, 24, 24 + MediaQuery.of(context).viewInsets.bottom),
-      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Registrar merma', style: t.textTheme.titleLarge),
-        Text(widget.stock == null ? widget.productName : '${widget.productName} · tienes ${qtyText(widget.stock!)} en stock', style: t.textTheme.bodyMedium),
-        const SizedBox(height: 16),
-        Text('¿Por qué ya no se puede vender?', style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        LayoutBuilder(builder: (context, c) {
-          final w = c.maxWidth >= 520 ? (c.maxWidth - 16) / 3 : (c.maxWidth - 8) / 2;
-          return Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final e in lossReasons.entries)
-              SizedBox(width: w, child: _ReasonTile(
-                icon: lossReasonIcon(e.key), label: e.value, hint: lossReasonHints[e.key] ?? '',
-                selected: _reason == e.key, onTap: _busy ? null : () => setState(() { _reason = e.key; _error = null; }),
-              )),
-          ]);
-        }),
-        const SizedBox(height: 16),
-        Text('¿Cuántos?', style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-        const SizedBox(height: 8),
-        Row(children: [
-          IconButton.filledTonal(tooltip: 'Uno menos', onPressed: _busy ? null : () => _step(-1), icon: const Icon(Icons.remove_rounded)),
-          const SizedBox(width: 8),
-          Expanded(child: TextField(
-            controller: _qty, autofocus: widget.quantity == null, textAlign: TextAlign.center,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-            onChanged: (_) => setState(() => _error = null),
-            decoration: InputDecoration(labelText: 'Cantidad', suffixText: widget.unit == 'KGM' ? 'kg' : 'u.'),
-          )),
-          const SizedBox(width: 8),
-          IconButton.filledTonal(tooltip: 'Uno más', onPressed: _busy ? null : () => _step(1), icon: const Icon(Icons.add_rounded)),
-        ]),
-        if (widget.lots.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String?>(
-            initialValue: _lot,
-            decoration: const InputDecoration(labelText: '¿De qué lote? (fecha de vencimiento)'),
-            items: [
-              const DropdownMenuItem<String?>(value: null, child: Text('No sé / sin lote')),
-              for (final l in widget.lots)
-                DropdownMenuItem<String?>(value: l.lotId, child: Text('${dayMonthYear(l.expiresOn)}${l.lotCode == null ? '' : ' · ${l.lotCode}'}')),
-            ],
-            onChanged: _busy ? null : (v) => setState(() => _lot = v),
-          ),
-        ],
-        const SizedBox(height: 12),
-        TextField(
-          controller: _note, maxLength: 200,
-          decoration: InputDecoration(labelText: _reason == 'otro' ? '¿Qué pasó? (obligatorio)' : 'Nota (opcional)',
-            hintText: _reason == 'robo' ? 'Qué faltó y cuándo lo notaste' : null),
-        ),
-        // Antes de guardar, en palabras simples: cuánto baja el stock y cuánto dinero se pierde.
-        if (q != null && q > 0)
-          Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: t.colorScheme.errorContainer.withValues(alpha: .55), borderRadius: BorderRadius.circular(14)),
-            child: Text(
-              'Se descontarán ${qtyText(q)} $u del stock${limit != null && widget.stock != null ? ' (te quedan ${qtyText((limit - q).clamp(0, double.infinity).toDouble())})' : ''}.'
-              '${lost != null ? ' Pierdes aprox. ${money(lost, _cur)}.' : ''}',
-              style: TextStyle(color: t.colorScheme.onErrorContainer, fontWeight: FontWeight.w700),
-            ),
-          ),
-        if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_error!, style: TextStyle(color: t.colorScheme.error))),
-        FilledButton.icon(
-          onPressed: _busy ? null : _save,
-          icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded),
-          label: const Text('Registrar merma'),
-        ),
-      ])),
-    );
-  }
-}
-
-class _ReasonTile extends StatelessWidget {
-  const _ReasonTile({required this.icon, required this.label, required this.hint, required this.selected, required this.onTap});
-  final IconData icon;
-  final String label;
-  final String hint;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    final c = t.colorScheme;
-    return Semantics(
-      selected: selected, button: true, label: '$label: $hint',
-      child: Material(
-        color: selected ? c.primaryContainer : c.surfaceContainerHighest.withValues(alpha: .5),
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 92),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: selected ? c.primary : c.outlineVariant, width: selected ? 2 : 1),
-            ),
-            child: ExcludeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Icon(icon, color: selected ? c.onPrimaryContainer : c.primary),
+    final tooMuch = q != null && limit != null && q > limit;
+    final u = p?.unit == 'KGM' ? 'kg' : 'u.';
+    final lost = p?.unitCost == null || q == null || q <= 0 || tooMuch ? null : q * p!.unitCost!;
+    final query = _search.text.trim().toLowerCase();
+    final found = (_products ?? const <_Pick>[])
+        .where((x) => query.isEmpty || x.name.toLowerCase().contains(query) || (_codes[x.id] ?? '').contains(query))
+        .take(8).toList();
+    Widget label(String text) => Padding(padding: const EdgeInsets.only(top: 14, bottom: 6), child: Text(text, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)));
+    return Dialog(
+      insetPadding: const EdgeInsets.all(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Expanded(child: Text('Registrar merma', style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
+              IconButton(tooltip: 'Cerrar', onPressed: _busy ? null : () => Navigator.pop(context), icon: const Icon(Icons.close_rounded)),
+            ]),
+            label('1 · Producto'),
+            if (p != null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: t.colorScheme.primaryContainer.withValues(alpha: .5),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: t.colorScheme.primary),
+                ),
+                child: Row(children: [
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text(p.stock == null ? 'Stock del lote: ${limit == null ? '—' : qtyText(limit)} $u'
+                        : 'Stock disponible: ${qtyText(p.stock!)} $u${p.unitCost == null ? ' · sin costo' : ' · costo ${money(p.unitCost!, _cur)}'}',
+                      style: t.textTheme.bodySmall),
+                  ])),
+                  if (widget.preset == null)
+                    TextButton(onPressed: _busy ? null : () => setState(() { _product = null; _qty.clear(); _error = null; }), child: const Text('Cambiar')),
+                ]),
+              )
+            else ...[
+              TextField(
+                controller: _search,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) { if (found.isNotEmpty) setState(() { _product = found.first; _error = null; }); },
+                decoration: const InputDecoration(hintText: 'Busca por nombre o código de barras', prefixIcon: Icon(Icons.search_rounded), isDense: true),
+              ),
               const SizedBox(height: 6),
-              Text(label, style: TextStyle(fontWeight: FontWeight.w800, color: selected ? c.onPrimaryContainer : c.onSurface)),
-              Text(hint, style: t.textTheme.bodySmall?.copyWith(color: selected ? c.onPrimaryContainer : c.onSurfaceVariant)),
-            ])),
-          ),
+              if (_loadError != null)
+                Text(_loadError!, style: TextStyle(color: t.colorScheme.error))
+              else if (_products == null)
+                const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()))
+              else if (found.isEmpty)
+                Padding(padding: const EdgeInsets.all(8), child: Text(_products!.isEmpty ? 'No hay productos con stock para dar de baja.' : 'Ningún producto con stock coincide.', style: t.textTheme.bodyMedium))
+              else
+                for (final x in found)
+                  ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                    title: Text(x.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: Text('Stock: ${qtyText(x.stock ?? 0)} ${x.unit == 'KGM' ? 'kg' : 'u.'}', style: t.textTheme.bodySmall),
+                    onTap: () => setState(() { _product = x; _error = null; }),
+                  ),
+            ],
+            label('2 · Cantidad'),
+            TextField(
+              controller: _qty,
+              enabled: p != null && !_busy,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+              onChanged: (_) => setState(() => _error = null),
+              decoration: InputDecoration(
+                hintText: p == null ? 'Primero elige el producto' : limit == null ? 'Cantidad' : 'Máximo ${qtyText(limit)}',
+                suffixText: u,
+                errorText: tooMuch ? 'No puede ser mayor al stock disponible (${qtyText(limit)}).' : null,
+              ),
+            ),
+            if (widget.lots.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String?>(
+                initialValue: _lot,
+                decoration: const InputDecoration(labelText: '¿De qué lote? (fecha de vencimiento)'),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('No sé / sin lote')),
+                  for (final l in widget.lots)
+                    DropdownMenuItem<String?>(value: l.lotId, child: Text('${dayMonthYear(l.expiresOn)}${l.lotCode == null ? '' : ' · ${l.lotCode}'}')),
+                ],
+                onChanged: _busy ? null : (v) => setState(() => _lot = v),
+              ),
+            ],
+            label('3 · Motivo'),
+            DropdownButtonFormField<String>(
+              initialValue: _reason,
+              items: [
+                for (final k in registrableReasons)
+                  DropdownMenuItem(value: k, child: Row(children: [Icon(lossReasonIcon(k), size: 18), const SizedBox(width: 8), Text(lossReasons[k]!)])),
+              ],
+              onChanged: _busy ? null : (v) => setState(() => _reason = v ?? 'vencido'),
+            ),
+            label('4 · Observación / nota (opcional)'),
+            TextField(
+              controller: _note, maxLength: 200, maxLines: 2, enabled: !_busy,
+              decoration: InputDecoration(hintText: _reason == 'robo' ? 'Qué faltó y cuándo lo notaste' : 'Detalles, si quieres'),
+            ),
+            if (p != null && q != null && q > 0 && !tooMuch)
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: t.colorScheme.errorContainer.withValues(alpha: .55), borderRadius: BorderRadius.circular(14)),
+                child: Text(
+                  'Se descontarán ${qtyText(q)} $u del stock${limit != null ? ' (quedan ${qtyText((limit - q).clamp(0, double.infinity).toDouble())})' : ''}.'
+                  '${lost != null ? ' Pérdida: ${money(lost, _cur)}.' : ' Este producto no tiene costo: pon su costo de compra para saber cuánto pierdes.'}',
+                  style: TextStyle(color: t.colorScheme.onErrorContainer, fontWeight: FontWeight.w700),
+                ),
+              ),
+            if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_error!, style: TextStyle(color: t.colorScheme.error))),
+            Wrap(alignment: WrapAlignment.end, spacing: 10, runSpacing: 8, children: [
+              TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancelar')),
+              FilledButton.icon(
+                onPressed: _busy || p == null || q == null || q <= 0 || tooMuch ? null : _save,
+                icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check_rounded),
+                label: const Text('Registrar merma'),
+              ),
+            ]),
+          ]),
         ),
       ),
     );

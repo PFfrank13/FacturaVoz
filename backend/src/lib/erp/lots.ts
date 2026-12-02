@@ -15,12 +15,14 @@ export type LossRow = {
 
 export const lossReasons = {
   vencido: "Vencido",
-  danado: "Dañado o roto",
-  robo: "Robo o faltante",
+  danado: "Roto / Dañado",
+  robo: "Robo / Extravío",
   consumo: "Consumo interno",
   canje: "Devuelto al proveedor",
   otro: "Otro motivo",
 } as const;
+/** Reasons offered when registering (v3.10.1, same as the app). «canje» and «otro» stay only to read older entries. */
+export const registrableReasons = ["vencido", "danado", "robo", "consumo"] as const;
 export type LossReason = keyof typeof lossReasons;
 
 /** What each reason means, in the owner's words (v3.10). Same text as the mobile app (services/stock_lots.dart). */
@@ -79,7 +81,7 @@ export function suggestedPrice(price: number | null, cost: number | null, daysLe
 export function lossProblem(quantity: number | null, reason: string, note: string, stock: number | null): string | null {
   if (stock == null) return "Este producto no controla stock: actívalo primero.";
   if (quantity == null || !(quantity > 0) || Math.abs(quantity * 100 - Math.round(quantity * 100)) > 1e-6) return "Escribe una cantidad mayor que cero, con hasta 2 decimales.";
-  if (quantity > stock) return `La merma no puede superar el stock actual (${stock}).`;
+  if (quantity > stock) return `No puede ser mayor al stock disponible (${stock}). La merma no puede superar el stock actual.`;
   if (!isLossReason(reason)) return "Elige el motivo de la merma.";
   if (reason === "otro" && !note.trim()) return "Escribe el motivo de la merma.";
   if (note.trim().length > 200) return "La nota admite hasta 200 caracteres.";

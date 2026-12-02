@@ -18,6 +18,7 @@ void main() {
   final now = DateTime.now().toUtc();
   String ago(int days) => now.subtract(Duration(days: days)).toIso8601String();
 
+  var saved = false; // tras record_loss, el servidor devuelve también la merma nueva
   http.Response json(Object body, http.Request r) =>
       http.Response.bytes(utf8.encode(jsonEncode(body)), 200, request: r, headers: {'content-type': 'application/json; charset=utf-8'});
 
@@ -41,8 +42,12 @@ void main() {
               {'lot_id': 'l2', 'product_id': 'p6', 'product_name': 'Leche', 'unit': 'NIU', 'lot_code': 'A1', 'expires_on': '2020-01-01',
                 'quantity': 5, 'remaining': 3, 'days_left': -1, 'unit_cost': 4, 'unit_price': 5},
             ], request);
+          case 'record_loss':
+            saved = true;
+            return json([{'loss_id': 'nueva', 'stock_after': 2, 'reused': false}], request);
           case 'stock_losses':
             return json([
+              if (saved) {'id': 'nueva', 'product_id': 'p7', 'quantity': 2, 'reason': 'danado', 'note': 'se cayó', 'unit_cost': 8, 'created_at': now.toIso8601String(), 'user_id': 'u1', 'product': {'name': 'Queso fresco', 'category': null}},
               {'id': 'a', 'product_id': 'p1', 'quantity': 12, 'reason': 'vencido', 'note': null, 'unit_cost': 2, 'created_at': ago(1), 'user_id': 'u1', 'product': {'name': 'Yogurt fresa', 'category': 'Lácteos'}},
               {'id': 'b', 'product_id': 'p2', 'quantity': 1, 'reason': 'robo', 'note': 'faltó al cerrar', 'unit_cost': 30, 'created_at': ago(2), 'user_id': 'u2', 'product': {'name': 'Ron', 'category': 'Licores'}},
               {'id': 'c', 'product_id': 'p2', 'quantity': 1, 'reason': 'robo', 'note': null, 'unit_cost': 30, 'created_at': ago(3), 'user_id': 'u2', 'product': {'name': 'Ron', 'category': 'Licores'}},
@@ -96,7 +101,8 @@ void main() {
     expect(find.text('Por vencer'), findsOneWidget);
     expect(find.text('Plan anti-mermas'), findsOneWidget);
     expect(find.text('Control'), findsOneWidget);
-    expect(find.textContaining('Este mes perdiste'), findsOneWidget);
+    expect(find.textContaining('MERMA DE ESTE MES'), findsOneWidget); // el encabezado va en mayúsculas
+    expect(find.text('Últimas mermas'), findsOneWidget);
     expect(find.text('¿Por qué se perdió?'), findsOneWidget);
     expect(find.text('Lo que más pierdes'), findsOneWidget);
     expect(find.text('Registrar merma'), findsOneWidget);
@@ -156,9 +162,46 @@ void main() {
     await tester.tap(find.text('6 meses'));
     await tester.pumpAndSettle();
     expect(find.textContaining('4 mermas'), findsOneWidget);
-    await tester.tap(find.text('Robo o faltante'));
+    await tester.tap(find.text('Robo / Extravío'));
     await tester.pumpAndSettle();
     expect(find.textContaining('2 mermas'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+  testWidgets('+ Registrar merma: producto con stock, valida la cantidad y aparece al instante en Últimas mermas', (tester) async {
+    await open(tester, const {});
+    expect(find.byKey(const ValueKey('register-loss')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('register-loss')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('1 · Producto'), findsOneWidget);
+    expect(find.text('3 · Motivo'), findsOneWidget);
+    expect(find.text('4 · Observación / nota (opcional)'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'queso');
+    await tester.pump();
+    expect(find.text('Stock: 4 u.'), findsOneWidget);
+    await tester.tap(find.text('Queso fresco'));
+    await tester.pump();
+    expect(find.textContaining('Stock disponible: 4 u.'), findsOneWidget);
+    final qty = find.byType(TextField).first;
+    await tester.enterText(qty, '5');
+    await tester.pump();
+    expect(find.text('No puede ser mayor al stock disponible (4).'), findsOneWidget);
+    await tester.enterText(qty, '2');
+    await tester.pump();
+    expect(find.textContaining('Pérdida: S/'), findsOneWidget);
+    await tester.tap(find.text('Vencido').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Roto / Dañado').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Registrar merma').last);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('1 · Producto'), findsNothing); // la ventana se cerró
+    expect(find.textContaining('Merma registrada: −2 Queso fresco'), findsOneWidget);
+    expect(find.text('Queso fresco'), findsWidgets); // ya está en «Últimas mermas»
     expect(tester.takeException(), isNull);
     await close(tester);
   });

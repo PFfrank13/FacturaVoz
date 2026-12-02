@@ -478,6 +478,32 @@
 .fv-pos-pay kbd { font: inherit; font-size: 11px; font-weight: 800; padding: 1px 6px; margin-left: 6px; border-radius: 6px; border: 1px solid currentColor; opacity: .7; }
 .fv-pos-keys { margin: 6px 2px 0; }
 @media (hover: none), (max-width: 900px) { .fv-pos-pay kbd, .fv-pos-keys { display: none; } }
+/* «+ Registrar merma» (v3.10.1): botón junto a «En vivo», ventana con el diseño del ERP (claro y oscuro). */
+.fv-heading-actions { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fv-modal-layer { display: grid; place-items: center; padding: 16px; }
+.fv-modal { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; border-radius: 28px; padding: 22px 24px;
+  background: var(--erp-pane-strong); border: 1px solid var(--erp-rim); box-shadow: var(--erp-shadow); color: var(--erp-ink);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); animation: fv-fade .25s var(--erp-ease) both; }
+.fv-modal header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.fv-modal header small { font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--erp-accent); }
+.fv-modal header h2 { font-size: 24px; font-weight: 800; letter-spacing: -.6px; margin-top: 4px; }
+.fv-modal-form { margin: 16px 0 0; max-width: none; }
+.fv-modal-form .fv-actions-row { display: flex; justify-content: flex-end; gap: 10px; }
+.fv-modal-form .fv-actions-row .fv-button { justify-self: auto; }
+.fv-field { display: grid; gap: 7px; }
+.fv-field input { width: 100%; }
+.fv-picked { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--erp-accent); background: color-mix(in srgb, var(--erp-accent) 8%, var(--erp-pane)); }
+.fv-picked span { display: grid; gap: 2px; }
+.fv-picked small { color: var(--erp-muted); font-size: 12px; font-weight: 600; }
+.fv-pick-list { display: grid; gap: 4px; max-height: 260px; overflow: auto; }
+.fv-pick-list button { width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--erp-line); background: var(--erp-pane); color: var(--erp-ink); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.fv-pick-list button:hover, .fv-pick-list button:focus-visible { border-color: var(--erp-accent); outline: none; }
+.fv-pick-list small { color: var(--erp-muted); white-space: nowrap; }
+.fv-field-error { color: #e0457b; font-weight: 700; }
+.fv-loss-toast { font-size: 12px; font-weight: 700; padding: 7px 12px; border-radius: 99px; color: var(--erp-accent); background: color-mix(in srgb, var(--erp-accent) 14%, transparent); animation: fv-fade .3s ease both; }
+.fv-kpis > .is-live { box-shadow: 0 0 0 2px var(--erp-accent); }
+.fv-recent-losses { margin-bottom: 12px; }
+.fv-recent-losses .is-new { animation: fv-flash .9s var(--erp-ease); background: color-mix(in srgb, var(--erp-accent) 10%, transparent); border-radius: 10px; }
 .fv-buy-expiry { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; color: var(--erp-muted); }
 .fv-buy-expiry input { border: 1px solid var(--erp-rim); background: var(--erp-pane-strong); color: var(--erp-ink); border-radius: 10px; padding: 6px 10px; font: inherit; }
 .fv-buy-expiry small { font-weight: 500; }

@@ -30,7 +30,9 @@ export const FiadosBoard = dynamic(() => import("./LedgerBoards").then(m => m.Fi
 export const NoticesBoard = dynamic(() => import("./LedgerBoards").then(m => m.NoticesBoard));
 export const ExpiryOverview = dynamic(() => import("./LotsAndLosses").then(m => m.ExpiryOverview));
 export const ExpiryList = dynamic(() => import("./LotsAndLosses").then(m => m.ExpiryList));
-export const RegisterLoss = dynamic(() => import("./LotsAndLosses").then(m => m.RegisterLoss));
+export const RegisterLossButton = dynamic(() => import("./ShrinkLive").then(m => m.RegisterLossButton));
+export const MonthLossCard = dynamic(() => import("./ShrinkLive").then(m => m.MonthLossCard));
+export const RecentLosses = dynamic(() => import("./ShrinkLive").then(m => m.RecentLosses));
 export const LoyaltyBoard = dynamic(() => import("./LoyaltyBoard"));
 export const ClaimActions = dynamic(() => import("./MoneyBoards").then(m => m.ClaimActions));
 export const CreditLimit = dynamic(() => import("./MoneyBoards").then(m => m.CreditLimit));
