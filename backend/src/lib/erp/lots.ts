@@ -22,6 +22,19 @@ export const lossReasons = {
   otro: "Otro motivo",
 } as const;
 export type LossReason = keyof typeof lossReasons;
+
+/** What each reason means, in the owner's words (v3.10). Same text as the mobile app (services/stock_lots.dart). */
+export const lossReasonHints: Record<LossReason, string> = {
+  vencido: "Pasó su fecha de vencimiento",
+  danado: "Se rompió, se malogró o se derramó",
+  robo: "No está y no se vendió",
+  consumo: "Lo usaste tú o tu personal",
+  canje: "Se lo devolviste a tu proveedor",
+  otro: "Escribe cuál en la nota",
+};
+
+/** One sentence on what shrinkage is (same as the app). */
+export const lossExplainer = "Una merma es mercadería que ya no vas a vender: se venció, se rompió, se perdió o la usaste en el negocio. Al registrarla, tu stock queda cuadrado y sabes cuánto dinero se fue.";
 export const isLossReason = (v: string): v is LossReason => Object.hasOwn(lossReasons, v);
 
 /** How urgent a lot is: already expired, this week, this month, or fine. */

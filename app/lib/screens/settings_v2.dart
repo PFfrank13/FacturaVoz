@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../errors.dart';
 import '../access.dart';
 import '../app_state.dart';
 import '../config.dart';
@@ -292,7 +293,7 @@ class _BusinessSettingsCardState extends State<BusinessSettingsCard> {
         if (s != null && !V2Repo.ready)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Text('Ejecuta las migraciones v2.0 (20261104 a 20261112) en Supabase para activar estas opciones.', style: t.textTheme.bodySmall?.copyWith(color: Brand.warn)),
+            child: Text(setupMissing('migración v2.0 (20261104 a 20261112)'), style: t.textTheme.bodySmall?.copyWith(color: Brand.warn)),
           ),
         for (final (i, r) in rows.indexed) ...[
           if (i > 0) Divider(indent: 70, height: 1, color: t.colorScheme.outline),

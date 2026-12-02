@@ -860,44 +860,25 @@ class Debouncer {
 
 // ───────────────────────── Fase "Revolución": piezas visuales ─────────────────────────
 
-/// Fondo "aurora": tres manchas de luz que flotan muy despacio sobre un degradado.
-/// Barato (un solo CustomPainter, sin blur en tiempo real) y se detiene con "Reducir animaciones".
-class Aurora extends StatefulWidget {
+/// Fondo "aurora": tres manchas de luz sobre un degradado.
+/// v3.10: quieta. Antes flotaba con un reloj que corría a 60 cuadros por segundo mientras la pantalla estaba abierta
+/// (aunque solo repintaba ~11 veces por segundo, obligaba al teléfono a dibujar sin parar y gastaba batería).
+/// Se ve igual: es el mismo cuadro, sin movimiento.
+class Aurora extends StatelessWidget {
   const Aurora({super.key, required this.child, this.gradient = Brand.heroGradient, this.borderRadius});
   final Widget child;
   final Gradient gradient;
   final BorderRadius? borderRadius;
 
   @override
-  State<Aurora> createState() => _AuroraState();
-}
-
-class _AuroraState extends State<Aurora> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 14))..repeat();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final still = reduceMotion(context);
     return ClipRRect(
-      borderRadius: widget.borderRadius ?? BorderRadius.zero,
+      borderRadius: borderRadius ?? BorderRadius.zero,
       child: DecoratedBox(
-        decoration: BoxDecoration(gradient: widget.gradient),
+        decoration: BoxDecoration(gradient: gradient),
         child: Stack(children: [
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: _c,
-                builder: (context, _) => CustomPaint(painter: _AuroraPainter(still ? 0.15 : (_c.value * 150).floorToDouble() / 150)), // ~11 repintados/s: el movimiento es lento y así se ahorran cuadros
-              ),
-            ),
-          ),
-          widget.child,
+          const Positioned.fill(child: RepaintBoundary(child: CustomPaint(painter: _AuroraPainter(0.15)))),
+          child,
         ]),
       ),
     );
@@ -905,7 +886,7 @@ class _AuroraState extends State<Aurora> with SingleTickerProviderStateMixin {
 }
 
 class _AuroraPainter extends CustomPainter {
-  _AuroraPainter(this.t);
+  const _AuroraPainter(this.t);
   final double t;
 
   @override

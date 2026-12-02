@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -25,6 +27,8 @@ import 'product_codes_sheet.dart';
 import '../services/v2_repo.dart';
 import '../services/v2_api.dart';
 import '../ui/barcode_scanner.dart';
+import '../ui/category_picker.dart';
+import '../logic/categories.dart';
 import 'client_profile.dart' show StorageImage;
 
 /// Detects the actual image format; never label a WebP as JPEG when restoring.
@@ -133,6 +137,7 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
   Map<String, Map<String, dynamic>> _catalogExtras = const {};
   String? _error;
   String _q = '';
+  String _cat = '';
   final TextEditingController _search = TextEditingController();
   String? _activeOrg;
   int _loadGeneration = 0;
@@ -171,6 +176,7 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
       _catalogExtras = const {};
       _error = null;
       _q = '';
+      _cat = '';
     });
     LiveHub.instance.start();
     _load();
@@ -196,6 +202,8 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
         return;
       }
       LiveCache.put('products.all', r);
+      // Todas las fotos se firman en UNA sola llamada (antes: una por producto al hacer scroll).
+      unawaited(V2Repo.prefetchSignedUrls([for (final e in extras.values) (e['image_path'] ?? '').toString()]));
       setState(() { _all = r; _catalogExtras = extras; });
     } catch (e) {
       if (mounted && orgAtStart == Repo.activeOrgId &&
@@ -219,8 +227,9 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
     final price = TextEditingController(text: p == null || p.unitPrice == 0 ? '' : qtyText(gross(p.unitPrice)));
     final guided = p == null && Access.instance.rubro == 'bodega';
     var wizardStep = 0;
-    const steps = ['Datos del producto', 'Código y foto', 'Presentaciones',
-      'Costos y precios', 'Stock inicial', 'Revisar y guardar'];
+    // v3.10: el mismo orden que la ficha de la web. Primero la categoría, como en un POS de escritorio.
+    const steps = ['Qué es', 'Código y foto', 'Precio', 'Stock', 'Revisar y guardar'];
+    const lastStep = 4;
     var unit = p?.unit ?? (guided ? 'NIU' : 'ZZ');
     var isBag = p?.icbper ?? false;
     var track = p?.tracksStock ?? guided;
@@ -228,12 +237,15 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
     final reorder = TextEditingController(text: p?.reorderPoint == null ? '' : qtyText(p!.reorderPoint!));
     final cost = TextEditingController(text: p?.unitCost == null ? '' : qtyText(p!.unitCost!));
     var inStore = p?.inStore ?? false;
+    // La tienda en línea es de otro plan: si el plan no la trae, no se pregunta.
+    final hasStore = Access.instance.has('tienda');
     var err = '';
     // v2.0: código de barras, foto, categoría, descripción y precio por mayor.
     final extra = p == null ? null : await V2Repo.productExtra(p.id);
     if (!mounted) return;
+    final counts = categoryCounts(_catalogExtras.values.map((e) => e['category'] as String?));
+    String? category = cleanCategory(extra?['category'] as String?, counts.keys);
     final barcode = TextEditingController(text: (extra?['barcode'] ?? '') as String);
-    final category = TextEditingController(text: (extra?['category'] ?? '') as String);
     final description = TextEditingController(text: (extra?['description'] ?? '') as String);
     final wholesale = TextEditingController(text: extra?['wholesale_price'] == null ? '' : qtyText(gross((extra!['wholesale_price'] as num).toDouble())));
     final wholesaleMin = TextEditingController(text: extra?['wholesale_min_qty'] == null ? '' : qtyText((extra!['wholesale_min_qty'] as num).toDouble()));
@@ -253,129 +265,53 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => Padding(
-          padding: EdgeInsets.fromLTRB(24, 4, 24, 24 + MediaQuery.of(ctx).viewInsets.bottom),
-          child: SingleChildScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, 
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (guided)
-                Container(
-                  padding: const EdgeInsets.all(15),
-                  decoration: BoxDecoration(
-                    color: Theme.of(ctx).colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
-                  ),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Icon(Icons.inventory_2_rounded,
-                        color: Theme.of(ctx).colorScheme.onPrimaryContainer, size: 27),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text('Agregar producto a tu tienda',
-                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900,
-                          color: Theme.of(ctx).colorScheme.onPrimaryContainer))),
-                    ]),
-                    const SizedBox(height: 6),
-                    Text('PASO ${wizardStep + 1} DE 6 · ${steps[wizardStep]}',
-                      style: TextStyle(color: Theme.of(ctx).colorScheme.onPrimaryContainer,
-                        fontWeight: FontWeight.w800, fontSize: 12)),
-                    const SizedBox(height: 12),
-                    Row(children: [
-                      for (var i = 0; i < steps.length; i++) ...[
-                        if (i != 0) const SizedBox(width: 5),
-                        Expanded(child: Container(
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: i <= wizardStep
-                                ? Theme.of(ctx).colorScheme.primary
-                                : Theme.of(ctx).colorScheme.outlineVariant,
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                        )),
-                      ],
-                    ]),
-                  ]),
-                )
-              else
-                Text(p == null ? 'Nuevo producto o servicio' : 'Editar',
-                  style: Theme.of(ctx).textTheme.titleLarge),
-              const SizedBox(height: 16),
-              if (!guided || wizardStep == 0)
-                TextField(controller: name, autofocus: p == null, maxLength: 200, decoration: const InputDecoration(labelText: 'Nombre', counterText: '')),
-              const SizedBox(height: 10),
-              if (!guided || wizardStep == 3) ...[
-              TextField(
-                controller: price,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-                decoration: InputDecoration(
-                  labelText: taxRate > 0 ? 'Precio de venta (con IGV)' : 'Precio de venta',
-                  helperText: taxRate > 0 ? 'Lo que paga tu cliente. Para SUNAT guardamos ${net(parseDecimal(price.text) ?? 0).toStringAsFixed(2)} sin IGV.' : 'Lo que paga tu cliente.',
-                  prefixIcon: const Icon(Icons.payments_outlined),
-                ),
-                onChanged: (_) => setS(() {}),
+        builder: (ctx, setS) {
+          final t = Theme.of(ctx);
+          Widget heading(String text) => Padding(
+            padding: const EdgeInsets.only(top: 18, bottom: 8),
+            child: Text(text, style: t.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+          );
+          // Los servicios no llevan stock: el asistente salta ese paso.
+          int nextStep(int from, int dir) {
+            final s = from + dir;
+            return s == 3 && unit == 'ZZ' ? s + dir : s;
+          }
+          List<Widget> section(int i) => switch (i) {
+            0 => [
+              heading('¿De qué categoría es?'),
+              CategoryPicker(
+                counts: counts,
+                rubro: Access.instance.rubro,
+                value: category,
+                onChanged: (c) => setS(() => category = c),
               ),
+              const SizedBox(height: 14),
+              TextField(controller: name, autofocus: p == null && !guided, maxLength: 200, textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Nombre', hintText: 'Ej.: Inca Kola 500 ml', counterText: '')),
               const SizedBox(height: 10),
-              TextField(
-                controller: cost,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-                onChanged: (_) => setS(() {}),
-                decoration: const InputDecoration(labelText: 'Costo unitario (opcional)', helperText: 'Lo que te cuesta a ti. Calculo tu margen real.', prefixIcon: Icon(Icons.price_change_outlined)),
-              ),
-              Builder(builder: (_) {
-                final c = parseDecimal(cost.text);
-                final pr = net(parseDecimal(price.text) ?? 0);
-                final m = marginOf(price: pr, cost: c);
-                if (c == null || c <= 0) return const SizedBox.shrink();
-                final color = m == null ? Colors.grey : (m < 0.15 ? const Color(0xFFD94A5E) : (m < 0.3 ? const Color(0xFFC57A12) : const Color(0xFF23956F)));
-                return Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    if (m != null)
-                      Text(
-                        m < 0 ? 'Estás vendiendo a pérdida (${(m * 100).round()} %).' : 'Margen: ${(m * 100).round()} % · ganas ${(pr - c).toStringAsFixed(2)} por unidad',
-                        style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700, color: color),
-                      ),
-                    const SizedBox(height: 6),
-                    Wrap(spacing: 6, runSpacing: 6, children: [
-                      for (final target in const [0.3, 0.4, 0.5])
-                        ActionChip(
-                          label: Text('Precio para ${(target * 100).round()} %: ${gross(priceForMargin(cost: c, margin: target)).toStringAsFixed(2)}'),
-                          onPressed: () => setS(() => price.text = qtyText(gross(priceForMargin(cost: c, margin: target)))),
-                        ),
-                    ]),
-                  ]),
-                );
-              }),
-              ],
-              const SizedBox(height: 12),
-              if (!guided || wizardStep == 0) SegmentedButton<String>(
+              SegmentedButton<String>(
                 segments: const [
-                  ButtonSegment(value: 'ZZ', label: Text('Servicio'), icon: Icon(Icons.handyman_rounded)),
-                  ButtonSegment(value: 'NIU', label: Text('Producto'), icon: Icon(Icons.inventory_2_rounded)),
+                  ButtonSegment(value: 'NIU', label: Text('Por unidad'), icon: Icon(Icons.inventory_2_rounded)),
                   ButtonSegment(value: 'KGM', label: Text('Por kilo'), icon: Icon(Icons.scale_rounded)),
+                  ButtonSegment(value: 'ZZ', label: Text('Servicio'), icon: Icon(Icons.handyman_rounded)),
                 ],
                 selected: {unit},
-                onSelectionChanged: (s) => setS(() => unit = s.first),
+                onSelectionChanged: (s) => setS(() { unit = s.first; if (unit == 'ZZ') track = false; }),
               ),
-              if (!guided || wizardStep == 2) SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: inStore,
-                onChanged: (v) => setS(() => inStore = v),
-                title: const Text('Mostrar en mi tienda en línea'),
-                subtitle: inStore ? Text(unit != 'ZZ' ? 'Para publicarlo necesita foto y código de barras.' : 'Para publicarlo necesita una foto.') : null,
-              ),
+            ],
+            1 => [
+              if (guided) heading('Foto y código de barras'),
               // ── Foto (se comprime en el teléfono antes de subirla; se guarda en Storage privado) ──
-              if (!guided || wizardStep == 1) Row(children: [
+              Row(children: [
                 SizedBox(
                   width: 74,
                   height: 74,
                   child: newImage != null
-                      ? ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.memory(newImage!, fit: aiProcessed ? BoxFit.contain : BoxFit.cover))
+                      ? ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.memory(newImage!, fit: aiProcessed ? BoxFit.contain : BoxFit.cover, cacheWidth: 222))
                       : (oldImage != null && oldImage.isNotEmpty
                           ? StorageImage(path: oldImage, fit: BoxFit.contain)
                           : Container(
-                              decoration: BoxDecoration(color: Theme.of(ctx).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
+                              decoration: BoxDecoration(color: t.colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
                               child: const Icon(Icons.add_a_photo_rounded),
                             )),
                 ),
@@ -403,7 +339,7 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
                   ]),
                 ),
               ]),
-              if ((!guided || wizardStep == 1) && (newImage != null || (oldImage != null && oldImage.isNotEmpty))) ...[
+              if (newImage != null || (oldImage != null && oldImage.isNotEmpty)) ...[
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   OutlinedButton.icon(
@@ -449,46 +385,96 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
                 ]),
                 if (imageError != null) Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text(imageError!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                  child: Text(imageError!, style: TextStyle(color: t.colorScheme.error)),
                 ),
                 if (aiProcessed) const Padding(
                   padding: EdgeInsets.only(top: 4),
-                  child: Text('PNG transparente preparado. Se guardará al confirmar el producto.'),
+                  child: Text('Foto sin fondo lista. Se guarda al guardar el producto.'),
                 ),
               ],
-              const SizedBox(height: 10),
-              if (!guided || wizardStep == 1) TextField(
-                controller: barcode,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: 'Código de barras',
-                  helperText: 'Escanéalo o usa tu lector (pistola) con el cursor aquí.',
-                  suffixIcon: IconButton(
-                    tooltip: 'Escanear con la cámara',
-                    onPressed: () async {
-                      final c = await scanBarcode(ctx);
-                      if (c != null) setS(() => barcode.text = c);
-                    },
-                    icon: const Icon(Icons.qr_code_scanner_rounded),
+              if (unit != 'ZZ') ...[
+                const SizedBox(height: 10),
+                TextField(
+                  controller: barcode,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: 'Código de barras',
+                    helperText: 'Escanéalo o usa tu lector (pistola) con el cursor aquí.',
+                    suffixIcon: IconButton(
+                      tooltip: 'Escanear con la cámara',
+                      onPressed: () async {
+                        final c = await scanBarcode(ctx);
+                        if (c != null) setS(() => barcode.text = c);
+                      },
+                      icon: const Icon(Icons.qr_code_scanner_rounded),
+                    ),
                   ),
                 ),
+              ],
+              if (hasStore) ...[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: inStore,
+                  onChanged: (v) => setS(() => inStore = v),
+                  title: const Text('Mostrar en mi tienda en línea'),
+                  subtitle: inStore ? Text(unit != 'ZZ' ? 'Para publicarlo necesita foto y código de barras.' : 'Para publicarlo necesita una foto.') : null,
+                ),
+                if (inStore) TextField(controller: description, maxLines: 2, maxLength: 400, decoration: const InputDecoration(labelText: 'Descripción para la tienda (opcional)', counterText: '')),
+              ],
+            ],
+            2 => [
+              if (guided) heading('¿A cuánto lo vendes?'),
+              TextField(
+                controller: price,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+                decoration: InputDecoration(
+                  labelText: taxRate > 0 ? 'Precio de venta (con IGV)' : 'Precio de venta',
+                  helperText: taxRate > 0 ? 'Lo que paga tu cliente. Para SUNAT guardamos ${net(parseDecimal(price.text) ?? 0).toStringAsFixed(2)} sin IGV.' : 'Lo que paga tu cliente.',
+                  prefixIcon: const Icon(Icons.payments_outlined),
+                ),
+                onChanged: (_) => setS(() {}),
               ),
               const SizedBox(height: 10),
-              if (!guided || wizardStep == 0) Row(children: [
-                Expanded(child: TextField(controller: category, decoration: const InputDecoration(labelText: 'Categoría (ej.: Bebidas)'))),
-              ]),
+              TextField(
+                controller: cost,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+                onChanged: (_) => setS(() {}),
+                decoration: const InputDecoration(labelText: 'Costo de compra (opcional)', helperText: 'Lo que te cuesta a ti. Así ves cuánto ganas.', prefixIcon: Icon(Icons.price_change_outlined)),
+              ),
+              Builder(builder: (_) {
+                final c = parseDecimal(cost.text);
+                final pr = net(parseDecimal(price.text) ?? 0);
+                final m = marginOf(price: pr, cost: c);
+                if (c == null || c <= 0) return const SizedBox.shrink();
+                final color = m == null ? Colors.grey : (m < 0.15 ? const Color(0xFFD94A5E) : (m < 0.3 ? const Color(0xFFC57A12) : const Color(0xFF23956F)));
+                return Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (m != null)
+                      Text(
+                        m < 0 ? 'Estás vendiendo a pérdida (${(m * 100).round()} %).' : 'Ganas ${(pr - c).toStringAsFixed(2)} por unidad (margen ${(m * 100).round()} %)',
+                        style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700, color: color),
+                      ),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 6, runSpacing: 6, children: [
+                      for (final target in const [0.2, 0.3, 0.4])
+                        ActionChip(
+                          label: Text('Precio para ganar ${(target * 100).round()} %: ${gross(priceForMargin(cost: c, margin: target)).toStringAsFixed(2)}'),
+                          onPressed: () => setS(() => price.text = qtyText(gross(priceForMargin(cost: c, margin: target)))),
+                        ),
+                    ]),
+                  ]),
+                );
+              }),
               const SizedBox(height: 10),
-              if (!guided || wizardStep == 0) TextField(controller: description, maxLines: 2, maxLength: 400, decoration: const InputDecoration(labelText: 'Descripción para la tienda (opcional)', counterText: '')),
-              if (!guided || wizardStep == 2) ...[
-                const Text('Unidad comercial', style: TextStyle(fontWeight: FontWeight.w800)),
-                const Text('Para cajas o paquetes registra su equivalente en unidades de stock. '
-                    'Esta versión admite precio por mayor; no descuenta cajas automáticamente.'),
               Row(children: [
                 Expanded(
                   child: TextField(
                     controller: wholesale,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Precio por mayor con IGV (opcional)'),
+                    decoration: InputDecoration(labelText: taxRate > 0 ? 'Precio por mayor con IGV (opcional)' : 'Precio por mayor (opcional)'),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -496,79 +482,125 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
                   child: TextField(
                     controller: wholesaleMin,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Desde (unidades)'),
+                    decoration: const InputDecoration(labelText: 'Desde cuántas unidades'),
                   ),
                 ),
               ]),
-              ],
-              if ((!guided || wizardStep == 0) && unit == 'NIU') SwitchListTile(
+              if (unit == 'NIU') SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 value: isBag,
                 onChanged: (v) => setS(() => isBag = v),
                 title: const Text('Es bolsa plástica'),
-                subtitle: const Text('El comprobante declara el impuesto a la bolsa (S/ 0.50 c/u) dentro de su precio. Ponle un precio mayor, por ejemplo S/ 0.60.'),
+                subtitle: const Text('El comprobante declara el impuesto a la bolsa (S/ 0.50 c/u) dentro de su precio.'),
               ),
-              if ((!guided || wizardStep == 4) && unit != 'ZZ') ...[
-                const SizedBox(height: 6),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: track,
-                  onChanged: (v) => setS(() => track = v),
-                  title: const Text('Controlar stock'),
-                  subtitle: const Text('Se descuenta al emitir cada venta y te aviso días antes de que se acabe.'),
-                ),
-                if (track)
-                  Row(children: [
-                    Expanded(
-                      child: TextField(
-                        controller: stock,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]'))],
-                        decoration: const InputDecoration(labelText: 'Stock actual'),
-                      ),
+            ],
+            3 => unit == 'ZZ' ? const <Widget>[] : [
+              if (guided) heading('¿Cuántos tienes?'),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: track,
+                onChanged: (v) => setS(() => track = v),
+                title: const Text('Controlar stock'),
+                subtitle: const Text('Se descuenta al vender y te avisa cuando se acaba.'),
+              ),
+              if (track)
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: stock,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]'))],
+                      decoration: InputDecoration(labelText: p == null ? 'Stock inicial' : 'Stock actual'),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: reorder,
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-                        decoration: const InputDecoration(labelText: 'Avisar al llegar a'),
-                      ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: reorder,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+                      decoration: const InputDecoration(labelText: 'Avisarme cuando queden'),
                     ),
+                  ),
+                ]),
+            ],
+            _ => [
+              heading('Revisa antes de guardar'),
+              Text('Categoría: ${category ?? 'Sin categoría'}'),
+              Text('Producto: ${name.text.trim()}'),
+              if (unit != 'ZZ') Text('Código: ${barcode.text.trim().isEmpty ? 'Sin código' : barcode.text.trim()}'),
+              Text('Precio de venta: S/ ${price.text.trim().isEmpty ? '0.00' : price.text.trim()}${taxRate > 0 ? ' (con IGV)' : ''}'),
+              if (unit != 'ZZ') Text('Stock inicial: ${track ? (stock.text.trim().isEmpty ? '0' : stock.text.trim()) : 'Sin control'}'),
+            ],
+          };
+          const sectionTitles = ['Qué es', 'Código y foto', 'Precio y costo', 'Stock'];
+          return Padding(
+          padding: EdgeInsets.fromLTRB(24, 4, 24, 24 + MediaQuery.of(ctx).viewInsets.bottom),
+          child: SingleChildScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (guided)
+                Container(
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    color: t.colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: t.colorScheme.outlineVariant),
+                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Icon(Icons.inventory_2_rounded, color: t.colorScheme.onPrimaryContainer, size: 27),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text('Agregar producto a tu tienda',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: t.colorScheme.onPrimaryContainer))),
+                    ]),
+                    const SizedBox(height: 6),
+                    Text('PASO ${wizardStep + 1} DE ${steps.length} · ${steps[wizardStep]}',
+                      style: TextStyle(color: t.colorScheme.onPrimaryContainer, fontWeight: FontWeight.w800, fontSize: 12)),
+                    const SizedBox(height: 12),
+                    Row(children: [
+                      for (var i = 0; i < steps.length; i++) ...[
+                        if (i != 0) const SizedBox(width: 5),
+                        Expanded(child: Container(
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: i <= wizardStep ? t.colorScheme.primary : t.colorScheme.outlineVariant,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                        )),
+                      ],
+                    ]),
                   ]),
-              ],
-              if (guided && wizardStep == 5) ...[
-                const SizedBox(height: 12),
-                Text('Revisa la ficha antes de guardar', style: Theme.of(ctx).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Text('Producto: ${name.text.trim()}'),
-                Text('Código: ${barcode.text.trim().isEmpty ? 'Sin código' : barcode.text.trim()}'),
-                Text('Categoría: ${category.text.trim().isEmpty ? 'Sin categoría' : category.text.trim()}'),
-                Text('Precio de venta: S/ ${price.text.trim().isEmpty ? '0.00' : price.text.trim()}${taxRate > 0 ? ' (con IGV)' : ''}'),
-                Text('Stock inicial: ${track ? stock.text : 'Sin control'}'),
-                const Text('La ficha se guardará en Supabase al pulsar «Guardar producto».'),
-              ],
+                )
+              else
+                Text(p == null ? 'Nuevo producto o servicio' : 'Editar ${p.name}', style: t.textTheme.titleLarge),
+              if (guided)
+                ...section(wizardStep)
+              else
+                for (var i = 0; i < sectionTitles.length; i++)
+                  if (section(i).isNotEmpty) ...[
+                    if (i > 0) heading(sectionTitles[i]),
+                    ...section(i),
+                  ],
               if (err.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Text(err, style: const TextStyle(color: Color(0xFFD94A5E)))),
               const SizedBox(height: 16),
               if (guided && wizardStep > 0)
                 TextButton.icon(
-                  onPressed: processingImage ? null : () => setS(() { wizardStep--; err = ''; }),
+                  onPressed: processingImage ? null : () => setS(() { wizardStep = nextStep(wizardStep, -1); err = ''; }),
                   icon: const Icon(Icons.arrow_back_rounded),
                   label: const Text('Anterior'),
                 ),
               GradientButton(
-                label: guided && wizardStep < 5 ? 'Siguiente' : 'Guardar producto',
-                icon: guided && wizardStep < 5 ? Icons.arrow_forward_rounded : Icons.check_rounded,
+                label: guided && wizardStep < lastStep ? 'Siguiente' : 'Guardar producto',
+                icon: guided && wizardStep < lastStep ? Icons.arrow_forward_rounded : Icons.check_rounded,
                 onPressed: processingImage ? null : () async {
-                  if (guided && wizardStep < 5) {
+                  if (guided && wizardStep < lastStep) {
                     if (wizardStep == 0 && name.text.trim().isEmpty) {
                       setS(() => err = 'Escribe el nombre del producto.');
-                    } else if (wizardStep == 3 && (parseDecimal(price.text) == null ||
+                    } else if (wizardStep == 2 && (parseDecimal(price.text) == null ||
                         parseDecimal(price.text)! < 0)) {
-                      setS(() => err = 'Ingresa un precio válido para continuar.');
+                      setS(() => err = 'Escribe un precio válido para continuar.');
                     } else {
-                      setS(() { wizardStep++; err = ''; });
+                      setS(() { wizardStep = nextStep(wizardStep, 1); err = ''; });
                     }
                     return;
                   }
@@ -605,7 +637,8 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
               ),
             ]),
           ),
-        ),
+        );
+        },
       ),
     );
     final values = (name.text, price.text.trim().isEmpty ? 0.0 : net(parseDecimal(price.text) ?? 0.0), unit);
@@ -617,7 +650,7 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
     final extraFields = <String, dynamic>{
       if (unit == 'NIU') 'icbper': isBag,
       'barcode': barcode.text.trim().isEmpty ? null : barcode.text.trim(),
-      'category': category.text.trim().isEmpty ? null : category.text.trim(),
+      'category': cleanCategory(category, counts.keys),
       'description': description.text.trim().isEmpty ? null : description.text.trim(),
       'wholesale_price': parseDecimal(wholesale.text) == null ? null : net(parseDecimal(wholesale.text)!),
       'wholesale_min_qty': parseDecimal(wholesale.text) == null ? null : parseDecimal(wholesaleMin.text),
@@ -626,7 +659,7 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
     final originalToUpload = aiProcessed ? originalImage : null;
     final imageUploadExt = imageExt;
     final wasProcessed = aiProcessed;
-    disposeAfterClose([name, price, stock, reorder, cost, barcode, category, description, wholesale, wholesaleMin]);
+    disposeAfterClose([name, price, stock, reorder, cost, barcode, description, wholesale, wholesaleMin]);
     if (ok != true) return;
     try {
       final id = await Repo.saveProduct(id: p?.id, name: values.$1, unitPrice: values.$2, unit: values.$3);
@@ -649,7 +682,7 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
               'image_clean_path': extraFields['image_path'],
             });
           } catch (e) {
-            _snack('Foto procesada guardada. Ejecuta 20261129 para conservar el origen en el catálogo.');
+            _snack(forUser('Foto guardada.', 'ejecuta 20261129 para conservar la foto original'));
           }
         }
       } catch (e) {
@@ -660,7 +693,7 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
           await ProRepo.setStockConfig(id, stock: stockValue, reorderPoint: reorderValue);
         } catch (e) {
           if (ProRepo.isMissingMigration(e) || e.toString().contains('stock')) {
-            _snack('Guardado. Para controlar stock ejecuta la migración 20261101_negocio_pro.sql.');
+            _snack('Guardado, pero el control de stock no está activo en tu cuenta. ${setupMissing('migración 20261101_negocio_pro.sql')}');
             _load();
             return;
           }
@@ -672,7 +705,7 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
           await GrowthRepo.setCostAndStore(id, unitCost: costValue, inStore: inStore);
         } catch (e) {
           if (ProRepo.isMissingMigration(e) || e.toString().contains('unit_cost') || e.toString().contains('in_store')) {
-            _snack('Guardado. Para costo y tienda ejecuta la migración 20261102_revolucion.sql.');
+            _snack('Guardado, pero el costo y la tienda no están activos en tu cuenta. ${setupMissing('migración 20261102_revolucion.sql')}');
             _load();
             return;
           }
@@ -705,7 +738,7 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
             ListTile(
               leading: const Icon(Icons.remove_circle_outline_rounded),
               title: const Text('Registrar merma'),
-              subtitle: const Text('Vencido, dañado, robo o consumo: queda con su motivo'),
+              subtitle: const Text('Ya no se puede vender: vencido, roto, perdido o lo usaste'),
               onTap: () => Navigator.pop(ctx, 'loss'),
             ),
           if (!p.isService)
@@ -744,7 +777,7 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
           await _adjust(p);
         case 'loss':
           if (!mounted) return;
-          if (await showLossSheet(context, productId: p.id, productName: p.name, stock: p.stock) == true) _load();
+          if (await showLossSheet(context, productId: p.id, productName: p.name, stock: p.stock, unitCost: p.unitCost, unit: p.unit) == true) _load();
         case 'codes':
           if (!mounted) return;
           await showProductCodes(context, product: p, mainCode: (_catalogExtras[p.id]?['barcode'] ?? '').toString());
@@ -809,12 +842,51 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
     }
   }
 
+  Widget _card(Product p, int i) {
+    final photoPath = (_catalogExtras[p.id]?['image_path'] ?? '').toString();
+    return Reveal(
+      key: ValueKey(p.id),
+      index: i < 8 ? i : 8,
+      child: FvInventoryProductCard(
+        name: p.name,
+        price: round2(p.unitPrice * (1 + (AppState.instance.profile?.taxRate ?? 18) / 100)).toStringAsFixed(2),
+        isService: p.isService,
+        active: p.active,
+        category: (_catalogExtras[p.id]?['category'] ?? '').toString(),
+        barcode: (_catalogExtras[p.id]?['barcode'] ?? '').toString(),
+        stockLabel: p.tracksStock
+            ? (p.stock != null && p.stock! < 0
+                ? 'Regularizar ${qtyText(-p.stock!)}'
+                : 'Stock ${qtyText(p.stock ?? 0)}')
+            : null,
+        lowStock: p.lowStock,
+        stockIsCritical: p.stock != null && p.stock! < 0,
+        marginLabel: p.margin == null ? null : 'Margen ${(p.margin! * 100).round()} %',
+        photo: photoPath.isNotEmpty
+            ? IgnorePointer(child: StorageImage(
+                path: photoPath,
+                fit: BoxFit.contain,
+                placeholder: FvProductPhotoFallback(name: p.name),
+              ))
+            : null,
+        onOpen: _canManageProducts ? () => _more(p) : null,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final all = _all;
     final q = _q.trim().toLowerCase();
-    final list = (all ?? const <Product>[]).where((p) => q.isEmpty || p.name.toLowerCase().contains(q)).toList();
+    String catOf(Product p) => (_catalogExtras[p.id]?['category'] ?? '').toString();
+    final counts = categoryCounts([for (final p in all ?? const <Product>[]) catOf(p)]);
+    final cats = categoryOptions(counts, null).used;
+    final uncategorized = (all ?? const <Product>[]).where((p) => catOf(p).trim().isEmpty).length;
+    // Busca por nombre, categoría o código de barras, como en la caja.
+    final list = (all ?? const <Product>[]).where((p) => inCategory(catOf(p), _cat) && (q.isEmpty ||
+        p.name.toLowerCase().contains(q) || catOf(p).toLowerCase().contains(q) ||
+        (_catalogExtras[p.id]?['barcode'] ?? '').toString().contains(q))).toList();
     return Scaffold(
       backgroundColor: widget.embedded && Access.instance.rubro == 'bodega'
           ? Colors.transparent : null,
@@ -839,11 +911,10 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
           : null,
       body: RefreshIndicator(
         onRefresh: _load,
-        child: RetailResponsiveFrame(maxWidth: 1160, child: ListView(
+        child: RetailResponsiveFrame(maxWidth: 1160, child: CustomScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-          children: [
+          slivers: [SliverPadding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), sliver: SliverList.list(children: [
             if (Access.instance.rubro == 'bodega') ...[
               RetailVisual.hero(
                 chapter: RetailChapter.inventory,
@@ -921,8 +992,22 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
             TextField(
               controller: _search,
               onChanged: (v) => setState(() => _q = v),
-              decoration: const InputDecoration(hintText: 'Buscar', prefixIcon: Icon(Icons.search_rounded), isDense: true),
+              decoration: const InputDecoration(hintText: 'Buscar por nombre, categoría o código', prefixIcon: Icon(Icons.search_rounded), isDense: true),
             ),
+            // Categorías (v3.10): las mismas que en la caja y en la web.
+            if (cats.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 44,
+                child: ListView(scrollDirection: Axis.horizontal, children: [
+                  Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text('Todas · ${all?.length ?? 0}'), selected: _cat.isEmpty, onSelected: (_) => setState(() => _cat = ''))),
+                  for (final c in cats)
+                    Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text('$c · ${counts[c]}'), selected: _cat.isNotEmpty && categoryKey(_cat) == categoryKey(c), onSelected: (_) => setState(() => _cat = c))),
+                  if (uncategorized > 0)
+                    Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text('Sin categoría · $uncategorized'), selected: _cat == noCategory, onSelected: (_) => setState(() => _cat = noCategory))),
+                ]),
+              ),
+            ],
             const SizedBox(height: 14),
             if (_error != null)
               SoftCard(
@@ -940,57 +1025,32 @@ class _ProductsScreenState extends State<ProductsScreen> with LiveReload<Product
               const EmptyState(title: 'Tu catálogo está vacío', body: 'Guarda tus productos y servicios con su precio y elígelos al facturar, sin dictar el precio cada vez.')
             else if (list.isEmpty)
               Padding(padding: const EdgeInsets.only(top: 40), child: Text('Nada coincide con tu búsqueda.', textAlign: TextAlign.center, style: t.textTheme.bodyMedium))
-            else
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final columns = retailCardColumnCount(constraints.maxWidth);
-                  final itemWidth = (constraints.maxWidth - (columns - 1) * 10) / columns;
-                  return Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-
-              for (final (i, p) in list.indexed)
-                SizedBox(
-                  width: itemWidth,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Reveal(
-                      key: ValueKey(p.id),
-                      index: i < 8 ? i : 8,
-                      child: FvInventoryProductCard(
-                        name: p.name,
-                        price: round2(p.unitPrice * (1 + (AppState.instance.profile?.taxRate ?? 18) / 100)).toStringAsFixed(2),
-                        isService: p.isService,
-                        active: p.active,
-                        category: (_catalogExtras[p.id]?['category'] ?? '').toString(),
-                        barcode: (_catalogExtras[p.id]?['barcode'] ?? '').toString(),
-                        stockLabel: p.tracksStock
-                            ? (p.stock != null && p.stock! < 0
-                                ? 'Regularizar ${qtyText(-p.stock!)}'
-                                : 'Stock ${qtyText(p.stock ?? 0)}')
-                            : null,
-                        lowStock: p.lowStock,
-                        stockIsCritical: p.stock != null && p.stock! < 0,
-                        marginLabel: p.margin == null
-                            ? null : 'Margen ${(p.margin! * 100).round()} %',
-                        photo: (_catalogExtras[p.id]?['image_path'] ?? '')
-                                .toString().isNotEmpty
-                            ? IgnorePointer(child: StorageImage(
-                                path: (_catalogExtras[p.id]?['image_path'] ?? '').toString(),
-                                fit: BoxFit.contain,
-                                placeholder: FvProductPhotoFallback(name: p.name),
-                              ))
-                            : null,
-                        onOpen: _canManageProducts ? () => _more(p) : null,
-                      ),
-                    ),
+          ])),
+          if (all != null && _error == null && list.isNotEmpty && !(all.isEmpty && Access.instance.rubro == 'bodega'))
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+              // Solo se construyen las tarjetas que se ven (antes se armaban todas de una vez: lento con cientos).
+              sliver: SliverLayoutBuilder(builder: (context, constraints) {
+                final columns = retailCardColumnCount(constraints.crossAxisExtent);
+                final rows = (list.length + columns - 1) ~/ columns;
+                return SliverList.builder(
+                  itemCount: rows,
+                  itemBuilder: (context, row) => Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      for (var col = 0; col < columns; col++) ...[
+                        if (col > 0) const SizedBox(width: 10),
+                        Expanded(child: row * columns + col < list.length
+                            ? _card(list[row * columns + col], row * columns + col)
+                            : const SizedBox.shrink()),
+                      ],
+                    ]),
                   ),
-                ),
-                    ],
-                  );
-                },
-              ),
+                );
+              }),
+            )
+          else
+            const SliverToBoxAdapter(child: SizedBox(height: 100)),
           ],
         )),
       ),

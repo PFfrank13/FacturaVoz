@@ -35,7 +35,7 @@ export async function POST(req: Request) {
       || (status.mode !== "full" && status.mode !== "warning") || features?.copiloto_agente !== true) {
     return json({ error: "Las Tareas del Copiloto son del plan Empresa. Mejora tu plan en Menú → Mi plan.", code: "feature" }, 402);
   }
-  if (quota.error) return json({ error: "Falta ejecutar la migración de cuotas en Supabase", code: "quota_rpc" }, 500);
+  if (quota.error) return json({ error: "Esta función todavía no está activa en tu cuenta. Escríbenos por WhatsApp y la activamos.", code: "quota_rpc" }, 500);
   if (quota.data !== true) return json({ error: "Demasiados pedidos seguidos. Espera un minuto." }, 429);
 
   try {

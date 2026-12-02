@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { categoryCounts, categoryOptions, inCategory } from "@/lib/erp/categories";
 import { createClient } from "@/lib/supabase/client";
 import CameraScan from "./CameraScan";
 import { posCheckout, posCoupon, posLookup } from "@/app/erp/actions";
-import { addToCart, bestPrice, cartTotals, changeFor, findByCode, priceCart, quickCash, searchProducts, setQuantity, shelfPrice, stockProblems, type CartLine, type PosCoupon, type PosProduct, type PosPromo, type Wholesale } from "@/lib/erp/pos";
+import { addToCart, bestPrice, cartTotals, changeFor, findByCode, priceCart, quickCash, searchProducts, setQuantity, shelfPrice, stockProblems, type CartLine, type PosCoupon, type PosProduct, type PosPromo, type Wholesale, posShortcut, posShortcutHelp, type PosShortcut } from "@/lib/erp/pos";
 
 type Method = "efectivo" | "yape" | "plin" | "tarjeta" | "transferencia";
 const methods: { id: Method; label: string }[] = [
@@ -34,8 +35,9 @@ export default function PosBoard({ org, products, extraCodes, currency, taxRate,
   const requestId = useRef<string>(crypto.randomUUID());
   const scan = useRef<HTMLInputElement>(null);
 
-  const cats = useMemo(() => [...new Set(products.map(p => p.category).filter((c): c is string => !!c))].sort().slice(0, 14), [products]);
-  const list = useMemo(() => searchProducts(q, cat ? products.filter(p => p.category === cat) : products, 48), [q, cat, products]);
+  // Same category rules as the mobile POS and the catalog: one chip per category, most used first.
+  const cats = useMemo(() => categoryOptions(categoryCounts(products.map(p => p.category)), null).used, [products]);
+  const list = useMemo(() => searchProducts(q, cat ? products.filter(p => inCategory(p.category, cat)) : products, 48), [q, cat, products]);
   const [coupon, setCoupon] = useState<PosCoupon | null>(null);
   const [couponOpen, setCouponOpen] = useState(false);
   const [couponCode, setCouponCode] = useState("");
@@ -53,6 +55,19 @@ export default function PosBoard({ org, products, extraCodes, currency, taxRate,
   const problems = stockProblems(cart);
 
   useEffect(() => { if (!done) scan.current?.focus(); }, [done, cart.length]);
+
+  // Keyboard shortcuts (v3.10), like a desktop POS: F2 search, F4 charge, F6–F10 payment method.
+  const keys = useRef<(a: PosShortcut) => void>(() => {});
+  keys.current = a => {
+    if (a === "buscar") { scan.current?.focus(); scan.current?.select(); return; }
+    if (a === "cobrar") { if (cart.length && !busy) void charge(); return; }
+    setMethod(a); setVerified(false);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { const a = posShortcut(e); if (!a) return; e.preventDefault(); keys.current(a); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   function add(p: PosProduct, quantity = 1) {
     setCart(c => addToCart(c, p, quantity));
@@ -164,7 +179,7 @@ export default function PosBoard({ org, products, extraCodes, currency, taxRate,
         <CameraScan onCode={code => onEnter(code)} />
       </div>
       {cats.length > 0 && <div className="fv-chips fv-pos-cats">
-        <button className="fv-chip" aria-pressed={cat === null} onClick={() => setCat(null)}>Todo</button>
+        <button className="fv-chip" aria-pressed={cat === null} onClick={() => setCat(null)}>Todas</button>
         {cats.map(c => <button key={c} className="fv-chip" aria-pressed={cat === c} onClick={() => setCat(cat === c ? null : c)}>{c}</button>)}
       </div>}
       {msg && !msg.ok && <p className="fv-error" role="alert">{msg.text}</p>}
@@ -219,7 +234,8 @@ export default function PosBoard({ org, products, extraCodes, currency, taxRate,
         {change != null && <p className="fv-pos-change">Vuelto <b>{fmt(change)}</b></p>}
       </div>}
       {problems.length > 0 && <p className="fv-error">Sin stock suficiente: {problems.join(" · ")}</p>}
-      <button className="fv-button fv-pos-pay" disabled={!cart.length || busy} onClick={() => void charge()}>{busy ? "Cobrando…" : `Cobrar ${fmt(totals.total)}`}</button>
+      <button className="fv-button fv-pos-pay" disabled={!cart.length || busy} onClick={() => void charge()} aria-keyshortcuts="F4">{busy ? "Cobrando…" : `Cobrar ${fmt(totals.total)}`} <kbd>F4</kbd></button>
+      <p className="fv-caption fv-pos-keys">Atajos: {posShortcutHelp}</p>
       {msg?.ok === false && cart.length > 0 && <p className="fv-error" role="alert">{msg.text}</p>}
     </aside>
   </div>;

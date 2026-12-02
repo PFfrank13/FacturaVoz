@@ -1,5 +1,6 @@
 // Venta rápida / caja (POS): toca productos o escanea su código de barras, aplica el mejor precio vigente
 // (por mayor, promociones) y un cupón, y pasa a la boleta/factura para emitir e imprimir el ticket.
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -20,6 +21,7 @@ import '../services/repo.dart';
 import '../services/pending_checkout.dart';
 import '../services/pos_cart_draft.dart';
 import '../services/v2_repo.dart';
+import '../logic/categories.dart';
 import '../ui/barcode_scanner.dart';
 import '../logic/scale_barcode.dart';
 import '../services/product_codes.dart';
@@ -358,14 +360,18 @@ class _PosScreenState extends State<PosScreen> {
       if (org == Repo.activeOrgId && uid == Supabase.instance.client.auth.currentUser?.id) {
         LiveCache.put('pos.products.$org', p);
       }
-      final e = await V2Repo.productExtras();
-      final codes = await ProductCodes.extraCodes();
-      List<Promo> promos = const [];
-      if (Access.instance.has('precios')) {
-        try {
-          promos = await V2Repo.promotions();
-        } catch (_) {}
-      }
+      // Las tres consultas van en paralelo (antes, una tras otra: la caja tardaba la suma de las tres).
+      final loaded = await Future.wait<Object>([
+        V2Repo.productExtras(),
+        ProductCodes.extraCodes(),
+        Access.instance.has('precios')
+            ? V2Repo.promotions().catchError((Object _) => const <Promo>[])
+            : Future<List<Promo>>.value(const <Promo>[]),
+      ]);
+      final e = loaded[0] as Map<String, Map<String, dynamic>>;
+      final codes = loaded[1] as Map<String, String>;
+      final promos = loaded[2] as List<Promo>;
+      unawaited(V2Repo.prefetchSignedUrls([for (final x in e.values) (x['image_path'] ?? '').toString()]));
       if (mounted && org == Repo.activeOrgId &&
           uid == Supabase.instance.client.auth.currentUser?.id) {
         setState(() {
@@ -639,7 +645,7 @@ class _PosScreenState extends State<PosScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
-          V2Repo.missing(e) ? 'Falta ejecutar 20261122_v31_comandas_caja_persistentes.sql en Supabase.' : 'No se guardó el pedido: ${friendly(e)}',
+          V2Repo.missing(e) ? setupMissing('migración 20261122_v31_comandas_caja_persistentes.sql') : 'No se guardó el pedido: ${friendly(e)}',
         )));
       }
       return false;
@@ -1143,9 +1149,11 @@ class _PosScreenState extends State<PosScreen> {
     // El POS no redefine el tema del usuario: se integra al unico shell.
     final t = Theme.of(context);
     final all = _products ?? const <Product>[];
-    final cats = {for (final x in _extra.values) if ((x['category'] ?? '').toString().isNotEmpty) x['category'].toString()}.toList()..sort();
+    // Categorías (v3.10): las mismas reglas que en Productos y en la web; "bebidas" y "Bebidas" son una sola.
+    String catOf(Product p) => (_extra[p.id]?['category'] ?? '').toString();
+    final cats = categoryOptions(categoryCounts(all.map(catOf)), null).used;
     final q = _q.text.trim().toLowerCase();
-    final list = all.where((p) => (q.isEmpty || p.name.toLowerCase().contains(q) || (_extra[p.id]?['barcode'] ?? '').toString().contains(q)) && (_cat.isEmpty || _extra[p.id]?['category'] == _cat)).toList();
+    final list = all.where((p) => (q.isEmpty || p.name.toLowerCase().contains(q) || catOf(p).toLowerCase().contains(q) || (_extra[p.id]?['barcode'] ?? '').toString().contains(q)) && inCategory(catOf(p), _cat)).toList();
     final lines = _lines();
     final totals = computeTotals(lines, _rate);
     final count = _cart.values.fold(0.0, (a, b) => a + b);
@@ -1260,8 +1268,8 @@ class _PosScreenState extends State<PosScreen> {
                     SizedBox(
                       height: 46,
                       child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
-                        Padding(padding: const EdgeInsets.all(4), child: ChoiceChip(label: const Text('Todo'), selected: _cat.isEmpty, onSelected: (_) => setState(() => _cat = ''))),
-                        for (final c in cats) Padding(padding: const EdgeInsets.all(4), child: ChoiceChip(label: Text(c), selected: _cat == c, onSelected: (_) => setState(() => _cat = c))),
+                        Padding(padding: const EdgeInsets.all(4), child: ChoiceChip(label: const Text('Todas'), selected: _cat.isEmpty, onSelected: (_) => setState(() => _cat = ''))),
+                        for (final c in cats) Padding(padding: const EdgeInsets.all(4), child: ChoiceChip(label: Text(c), selected: _cat.isNotEmpty && categoryKey(_cat) == categoryKey(c), onSelected: (_) => setState(() => _cat = c))),
                       ]),
                     ),
                   Expanded(

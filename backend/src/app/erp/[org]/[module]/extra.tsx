@@ -5,12 +5,14 @@ import { limaDate } from "@/lib/erp/receipts";
 import { byCategory, expenseCategories, type ExpenseRow } from "@/lib/erp/expenses";
 import type { PosProduct, PosPromo } from "@/lib/erp/pos";
 import { hasFeature } from "@/lib/erp/access";
-import PosBoard, { type PayInfo } from "@/components/erp/PosBoard";
-import { FiadosBoard, NoticesBoard, type Debtor, type NoticeRow } from "@/components/erp/LedgerBoards";
+import { PosBoard } from "@/components/erp/lazy";
+import { type PayInfo } from "@/components/erp/PosBoard";
+import { FiadosBoard, NoticesBoard } from "@/components/erp/lazy";
+import { type Debtor, type NoticeRow } from "@/components/erp/LedgerBoards";
 import { loadReceivables } from "./extra3";
 import { waPhone } from "@/lib/erp/clients";
 import LiveRefresh from "@/components/erp/LiveRefresh";
-import { ExpenseForm, MarkAlertsRead, RestoreButton, VerifyAudit } from "@/components/erp/OwnerBoards";
+import { ExpenseForm, MarkAlertsRead, RestoreButton, VerifyAudit } from "@/components/erp/lazy";
 
 type Ctx = Awaited<ReturnType<typeof workspaceContext>>;
 const liveSales = ["products"] as const;

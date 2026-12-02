@@ -63,4 +63,36 @@ void main() {
       expect(p.totalCents, 600);
     });
   });
+
+  group('mermas entendibles (v3.10)', () {
+    test('cada motivo tiene su explicación, igual que la web', () {
+      expect(lossReasonHints.keys.toSet(), lossReasons.keys.toSet());
+      for (final h in lossReasonHints.values) {
+        expect(h, isNotEmpty);
+      }
+    });
+
+    test('resume el mes: total, por motivo (mayor primero) y las que no tienen costo', () {
+      LossEntry e(String id, String reason, double q, double? cost) => LossEntry.fromJson({
+            'id': id, 'quantity': q, 'reason': reason, 'note': null, 'unit_cost': cost,
+            'created_at': '2026-12-01T15:00:00Z', 'product': {'name': 'Yogurt'},
+          });
+      final s = summarizeLosses([e('1', 'vencido', 2, 1.5), e('2', 'robo', 1, 10), e('3', 'vencido', 1, null), e('4', 'danado', 3, 0.5)]);
+      expect(s.total, 14.5);
+      expect(s.byReason.map((r) => r.reason), ['robo', 'vencido', 'danado']);
+      expect(s.byReason[1].count, 2);
+      expect(s.uncosted, 1);
+    });
+
+    test('lee el producto aunque venga como lista', () {
+      final e = LossEntry.fromJson({'id': 'x', 'quantity': 1, 'reason': 'consumo', 'created_at': '2026-12-01T15:00:00Z', 'product': [{'name': 'Pan'}]});
+      expect(e.productName, 'Pan');
+      expect(e.value, isNull);
+    });
+
+    test('el mes empieza a medianoche de Lima', () {
+      expect(limaMonthStartIso(DateTime.utc(2026, 12, 1, 4, 59)), '2026-11-01T05:00:00Z');
+      expect(limaMonthStartIso(DateTime.utc(2026, 12, 1, 5, 0)), '2026-12-01T05:00:00Z');
+    });
+  });
 }

@@ -67,7 +67,7 @@ class _RecurringScreenState extends State<RecurringScreen> with LiveReload<Recur
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _error = ProRepo.isMissingMigration(e) ? 'Falta ejecutar la migración 20261102_revolucion.sql en Supabase.' : friendly(e));
+      if (mounted) setState(() => _error = ProRepo.isMissingMigration(e) ? setupMissing('migración 20261102_revolucion.sql') : friendly(e));
     }
   }
 
@@ -295,7 +295,7 @@ Future<bool> showRecurringEditor(BuildContext context, {RecurringTemplate? templ
         } catch (e) {
           setS(() {
             saving = false;
-            err = ProRepo.isMissingMigration(e) ? 'Falta ejecutar la migración 20261102_revolucion.sql.' : friendly(e);
+            err = ProRepo.isMissingMigration(e) ? setupMissing('migración 20261102_revolucion.sql') : friendly(e);
           });
         }
       }

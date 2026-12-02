@@ -4,6 +4,8 @@ import { createPortal } from "react-dom";
 import { addProductCode, getKardex, getProductCodes, removeProductCode, updateProduct, uploadProductPhoto, type FormResult } from "@/app/erp/actions";
 import { kardexTotals, type KardexEntry } from "@/lib/erp/kardex";
 import { ProductLots } from "@/components/erp/LotsAndLosses";
+import CategoryPicker from "@/components/erp/CategoryPicker";
+import { categoryCounts, categoryOptions, inCategory, noCategory } from "@/lib/erp/categories";
 
 export type ProductRow = {
   id: string; name: string; unit_price: number | string; unit: string; active: boolean;
@@ -20,17 +22,24 @@ const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(w =>
 type Filter = "todos" | "bajo" | "agotados" | "sincosto" | "sincodigo" | "inactivos";
 const filterLabel: Record<Filter, string> = { todos: "Todos", bajo: "Stock bajo", agotados: "Agotados", sincosto: "Sin costo", sincodigo: "Sin código", inactivos: "Inactivos" };
 
-export default function ProductBoard({ org, rows, currency, canEdit, canKardex = false, canLots = false, taxRate = 18 }: { org: string; rows: ProductRow[]; currency: string; canEdit: boolean; canKardex?: boolean; canLots?: boolean; taxRate?: number }) {
+/** Products are drawn in pages: a catalog of thousands no longer builds every card at once. */
+const PAGE = 120;
+
+export default function ProductBoard({ org, rows, currency, canEdit, canKardex = false, canLots = false, taxRate = 18, sector = null, hasStore = true }: { org: string; rows: ProductRow[]; currency: string; canEdit: boolean; canKardex?: boolean; canLots?: boolean; taxRate?: number; sector?: string | null; hasStore?: boolean }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("todos");
   const [cat, setCat] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
   const [openId, setOpenId] = useState<string | null>(null);
   const gross = (net: number | string) => Math.round(Number(net) * (1 + taxRate / 100) * 100) / 100;
   const low = (p: ProductRow) => p.stock != null && p.reorder_point != null && Number(p.stock) <= Number(p.reorder_point);
   const test: Record<Filter, (p: ProductRow) => boolean> = { todos: () => true, bajo: low, agotados: p => p.stock != null && Number(p.stock) <= 0, sincosto: p => p.unit !== "ZZ" && p.unit_cost == null,
     sincodigo: p => p.unit !== "ZZ" && !p.barcode, inactivos: p => !p.active };
-  const cats = useMemo(() => [...new Set(rows.map(p => p.category).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, "es")), [rows]);
-  const visible = useMemo(() => rows.filter(p => test[filter](p) && (!cat || p.category === cat) &&
+  // Same category rules as the mobile app: "bebidas" and "Bebidas" are one chip, with its product count.
+  const counts = useMemo(() => categoryCounts(rows.map(p => p.category)), [rows]);
+  const cats = useMemo(() => categoryOptions(counts, null).used, [counts]);
+  const uncategorized = useMemo(() => rows.filter(p => !(p.category ?? "").trim()).length, [rows]);
+  const visible = useMemo(() => rows.filter(p => test[filter](p) && inCategory(p.category, cat ?? "") &&
     `${p.name} ${p.category ?? ""} ${p.sku ?? ""} ${p.barcode ?? ""}`.toLocaleLowerCase("es").includes(query.toLocaleLowerCase("es"))), // eslint-disable-next-line react-hooks/exhaustive-deps
   [rows, filter, query, cat]);
   const tracked = rows.filter(p => p.active && p.stock != null);
@@ -59,11 +68,12 @@ export default function ProductBoard({ org, rows, currency, canEdit, canKardex =
       </div>
       <button className="fv-button secondary" onClick={exportCsv}>Exportar a Excel (CSV)</button>
     </div>
-    {cats.length > 1 && <div className="fv-chips" role="group" aria-label="Categorías"><button className="fv-chip" aria-pressed={!cat} onClick={() => setCat(null)}>Todas las categorías</button>
-      {cats.map(x => <button key={x} className="fv-chip" aria-pressed={cat === x} onClick={() => setCat(cat === x ? null : x)}>{x}</button>)}</div>}
+    {cats.length > 0 && <div className="fv-chips" role="group" aria-label="Categorías"><button className="fv-chip" aria-pressed={!cat} onClick={() => { setCat(null); setShown(PAGE); }}>Todas · {rows.length}</button>
+      {cats.map(x => <button key={x} className="fv-chip" aria-pressed={cat === x} onClick={() => { setCat(cat === x ? null : x); setShown(PAGE); }}>{x} · {counts.get(x)}</button>)}
+      {uncategorized > 0 && <button className="fv-chip" aria-pressed={cat === noCategory} onClick={() => { setCat(cat === noCategory ? null : noCategory); setShown(PAGE); }}>Sin categoría · {uncategorized}</button>}</div>}
     <p className="fv-caption" aria-live="polite">{visible.length} productos</p>
     <div className="fv-products">
-      {visible.map((p, i) => <button key={p.id} className={`fv-product${p.active ? "" : " is-off"}`} style={{ "--i": Math.min(i, 12) } as React.CSSProperties}
+      {visible.slice(0, shown).map((p, i) => <button key={p.id} className={`fv-product${p.active ? "" : " is-off"}`} style={{ "--i": Math.min(i, 12) } as React.CSSProperties}
         onClick={() => setOpenId(p.id)} aria-label={`${p.name}, ${fmt(gross(p.unit_price), currency)}${canEdit ? ", editar" : ""}`}>
         <span className="fv-studio">
           {p.photo_url ? <img src={p.photo_url} alt="" loading="lazy" /> : <b aria-hidden="true">{initials(p.name)}</b>}
@@ -76,12 +86,13 @@ export default function ProductBoard({ org, rows, currency, canEdit, canKardex =
         </span>
       </button>)}
     </div>
+    {visible.length > shown && <button className="fv-button secondary fv-more" onClick={() => setShown(n => n + PAGE)}>Ver {Math.min(PAGE, visible.length - shown)} más ({visible.length - shown} por ver)</button>}
     {!visible.length && <div className="fv-empty"><h2>{query || filter !== "todos" ? "Sin coincidencias" : "Todavía no hay productos"}</h2><p>Los productos creados en el móvil o aquí aparecen al instante.</p></div>}
-    {open && <ProductPanel key={open.id} org={org} product={open} currency={currency} canEdit={canEdit} canKardex={canKardex} canLots={canLots} taxRate={taxRate} onClose={() => setOpenId(null)} />}
+    {open && <ProductPanel key={open.id} org={org} product={open} currency={currency} canEdit={canEdit} canKardex={canKardex} canLots={canLots} taxRate={taxRate} counts={[...counts]} sector={sector} hasStore={hasStore} onClose={() => setOpenId(null)} />}
   </section>;
 }
 
-function ProductPanel({ org, product, currency, canEdit, canKardex, canLots, taxRate, onClose }: { org: string; product: ProductRow; currency: string; canEdit: boolean; canKardex: boolean; canLots: boolean; taxRate: number; onClose: () => void }) {
+function ProductPanel({ org, product, currency, canEdit, canKardex, canLots, taxRate, counts, sector, hasStore, onClose }: { org: string; product: ProductRow; currency: string; canEdit: boolean; canKardex: boolean; canLots: boolean; taxRate: number; counts: [string, number][]; sector: string | null; hasStore: boolean; onClose: () => void }) {
   const gross = (net: number | string | null | undefined) => net == null || net === "" ? "" : (Math.round(Number(net) * (1 + taxRate / 100) * 100) / 100).toFixed(2);
   const [state, save, saving] = useActionState(updateProduct.bind(null, org, product.id), empty);
   const [photoState, upload, uploading] = useActionState(uploadProductPhoto.bind(null, org, product.id), empty);
@@ -111,6 +122,8 @@ function ProductPanel({ org, product, currency, canEdit, canKardex, canLots, tax
           {photoState.message && <p role={photoState.ok ? "status" : "alert"} className={photoState.ok ? "fv-ok" : "fv-error"}>{photoState.message}</p>}
         </form>
         <form action={save} className="fv-form fv-sheet-form">
+          <span className="fv-field-title">Categoría</span>
+          <CategoryPicker counts={counts} sector={sector} defaultValue={product.category} />
           <label>Nombre<input name="name" defaultValue={product.name} required maxLength={120} /></label>
           <input type="hidden" name="extras_shown" value="1" />
           <div className="fv-two">
@@ -122,12 +135,14 @@ function ProductPanel({ org, product, currency, canEdit, canKardex, canLots, tax
             <label>Desde cuántas unidades<input name="wholesale_min" type="number" min="0" step="0.01" defaultValue={product.wholesale_min_qty == null ? "" : Number(product.wholesale_min_qty)} /></label>
           </div>
           <label>Código interno / SKU<input name="sku" defaultValue={product.sku ?? ""} maxLength={40} /></label>
-          <label>Descripción para la tienda<textarea name="description" rows={2} maxLength={400} defaultValue={product.description ?? ""} /></label>
-          <label className="fv-check"><input type="checkbox" name="in_store" defaultChecked={product.in_store !== false} /> Mostrar en mi tienda en línea</label>
-          <div className="fv-two">
-            <label>Stock mínimo<input name="reorder_point" type="number" min="0" step="1" defaultValue={product.reorder_point == null ? "" : Number(product.reorder_point)} /></label>
-            <label>Categoría<input name="category" defaultValue={product.category ?? ""} maxLength={60} /></label>
-          </div>
+          {hasStore ? <>
+            <label>Descripción para la tienda<textarea name="description" rows={2} maxLength={400} defaultValue={product.description ?? ""} /></label>
+            <label className="fv-check"><input type="checkbox" name="in_store" defaultChecked={product.in_store !== false} /> Mostrar en mi tienda en línea</label>
+          </> : <>{/* The store is another plan's: its data is kept as it is, not erased. */}
+            <input type="hidden" name="description" value={product.description ?? ""} />
+            {product.in_store !== false && <input type="hidden" name="in_store" value="on" />}
+          </>}
+          <label>Avisarme cuando queden (stock mínimo)<input name="reorder_point" type="number" min="0" step="1" defaultValue={product.reorder_point == null ? "" : Number(product.reorder_point)} /></label>
           <MarginHint price={Number(product.unit_price)} cost={product.unit_cost == null ? null : Number(product.unit_cost)} />
           <label className="fv-check"><input type="checkbox" name="active" defaultChecked={product.active} /> Activo en el punto de venta</label>
           {product.unit === "NIU" && <><input type="hidden" name="icbper_shown" value="1" />

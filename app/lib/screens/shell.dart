@@ -142,7 +142,6 @@ List<String> bodegaDrawerIds(Access access) => [
 ];
 
 class _MainShellState extends State<MainShell> {
-  final _auroraScroll = ValueNotifier<double>(0);
   bool _railCollapsed = false;
   bool _drawerOpen = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -175,7 +174,6 @@ class _MainShellState extends State<MainShell> {
     V2Repo.changed.removeListener(_reloadSettings);
     AppState.instance.removeListener(_onApp);
     _licChan?.unsubscribe();
-    _auroraScroll.dispose();
     QuickLaunch.instance.unbind();
     _life?.dispose();
     super.dispose();
@@ -667,15 +665,11 @@ class _MainShellState extends State<MainShell> {
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) _go(first);
           },
+          // v3.10: el fondo se pinta UNA vez. Antes se repintaba a pantalla completa en cada cuadro del scroll
+          // (efecto parallax casi invisible) y arrastraba con él todo lo que no tenía su propia capa: scroll pesado
+          // en teléfonos de gama baja. RepaintBoundary separa el contenido del fondo.
           child: FvAurora(
-            scroll: _auroraScroll,
-            child: NotificationListener<ScrollUpdateNotification>(
-            onNotification: (n) {
-              if (n.metrics.axis == Axis.vertical) {
-                _auroraScroll.value = n.metrics.pixels;
-              }
-              return false;
-            },
+            child: RepaintBoundary(
             child: Scaffold(
             key: _scaffoldKey,
             backgroundColor: isBodega ? Colors.transparent : null,

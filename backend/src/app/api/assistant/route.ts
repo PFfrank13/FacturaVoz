@@ -65,7 +65,7 @@ export async function POST(req: Request) {
       || (status.mode !== "full" && status.mode !== "warning") || features?.copiloto !== true) {
     return json({ error: "Activa una licencia de Solvex que incluya el Copiloto.", code: "license" }, 402);
   }
-  if (quota.error) return json({ error: "Falta ejecutar la migración de cuotas en Supabase", code: "quota_rpc" }, 500);
+  if (quota.error) return json({ error: "Esta función todavía no está activa en tu cuenta. Escríbenos por WhatsApp y la activamos.", code: "quota_rpc" }, 500);
   if (quota.data !== true) return json({ error: "Demasiadas consultas seguidas. Espera un minuto." }, 429);
 
   // El contexto del negocio se arma MIENTRAS se transcribe el audio.
@@ -171,7 +171,7 @@ async function gatherContext(supabase: SupabaseClient, orgId: string, plan: stri
   ]);
   if (snap.error) {
     const missing = snap.error.code === "PGRST202" || snap.error.code === "42883";
-    return { error: missing ? "Falta ejecutar la migración 20261101_negocio_pro.sql" : "Sin acceso a esa empresa", code: snap.error.code, status: missing ? 500 : 403 };
+    return { error: missing ? "Esta función todavía no está activa en tu cuenta. Escríbenos por WhatsApp y la activamos." : "Sin acceso a esa empresa", code: snap.error.code, status: missing ? 500 : 403 };
   }
   // Si la columna monthly_goal aún no existe, se reintenta sin ella (el Copiloto funciona igual).
   let o = org.data as { name?: string; trade_name?: string; monthly_goal?: number | string | null } | null;

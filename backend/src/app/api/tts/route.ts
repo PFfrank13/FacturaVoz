@@ -44,7 +44,7 @@ export async function POST(req: Request) {
 
   // Solo lo que NO está en caché cuenta para la cuota (por empresa y tope global del servidor).
   const { data: q, error: qErr } = await auth.supabase.rpc("consume_tts", { p_org: orgId, p_chars: text.length, p_global_cap: cfg.globalCap });
-  if (qErr) return json({ code: "tts_quota_rpc", fallback: "device", message: "Falta la migración 20261116 en Supabase." }, 500);
+  if (qErr) return json({ code: "tts_quota_rpc", fallback: "device", message: "Esta función todavía no está activa en tu cuenta. Escríbenos por WhatsApp y la activamos." }, 500);
   const quota = q as { ok?: boolean; reason?: string; used?: number; limit?: number };
   if (!quota?.ok) {
     return json({ code: quota?.reason ?? "limit", fallback: "device", usage: { used: quota?.used, limit: quota?.limit }, message: "Se acabó la voz premium de hoy: sigo con la voz del teléfono." }, 429);

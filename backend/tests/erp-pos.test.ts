@@ -54,3 +54,20 @@ describe("venta rápida web", () => {
     expect(searchProducts("QUESO", products).map(x => x.id)).toEqual(["b"]);
   });
 });
+
+describe("Atajos de teclado de la caja (v3.10)", () => {
+  it("F2 busca, F4 cobra y F6–F10 eligen el medio de pago", async () => {
+    const { posShortcut } = await import("../src/lib/erp/pos");
+    expect(posShortcut({ key: "F2" })).toBe("buscar");
+    expect(posShortcut({ key: "F4" })).toBe("cobrar");
+    expect(posShortcut({ key: "F7" })).toBe("yape");
+    expect(posShortcut({ key: "F10" })).toBe("transferencia");
+  });
+  it("no toma teclas del navegador ni combinaciones", async () => {
+    const { posShortcut } = await import("../src/lib/erp/pos");
+    expect(posShortcut({ key: "F11" })).toBeNull();
+    expect(posShortcut({ key: "F12" })).toBeNull();
+    expect(posShortcut({ key: "F4", altKey: true })).toBeNull();
+    expect(posShortcut({ key: "a" })).toBeNull();
+  });
+});

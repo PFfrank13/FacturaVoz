@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../errors.dart';
 import '../access.dart';
 import '../app_state.dart';
 import '../logic/taxes.dart';
@@ -89,7 +90,7 @@ class _TaxesScreenState extends State<TaxesScreen> with LiveReload<TaxesScreen> 
         _yearBuys = yearExpenses.where((e) => e.currency == 'PEN' && e.category == 'mercaderia').fold(0.0, (a, e) => a + e.base + e.tax);
         _monthBuys = pen.where((e) => e.category == 'mercaderia').fold(0.0, (a, e) => a + e.base + e.tax);
         _loading = false;
-        _error = month == null ? 'Ejecuta las migraciones v2.0 en Supabase para ver tus cifras reales.' : null;
+        _error = month == null ? setupMissing('migración v2.0') : null;
       });
       if (month != null) {
         LiveCache.put('taxes.v', <String, Object?>{'regime': _regime, 'base': _base, 'tax': _tax, 'expBase': _expBase, 'expTax': _expTax, 'yearBase': _yearBase});

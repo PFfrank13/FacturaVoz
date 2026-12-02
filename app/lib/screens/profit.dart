@@ -256,7 +256,7 @@ class _ProfitScreenState extends State<ProfitScreen> with LiveReload<ProfitScree
                   padding: const EdgeInsets.only(bottom: 12),
                   child: SoftCard(
                     color: Brand.warn.withValues(alpha: 0.10),
-                    child: const Text('Ejecuta la migración 20261101_negocio_pro.sql en Supabase para ver gastos, cobros y proyecciones.'),
+                    child: Text(setupMissing('migración 20261101_negocio_pro.sql')),
                   ),
                 ),
               Reveal(index: 1, child: _hero(context, p, cur)),

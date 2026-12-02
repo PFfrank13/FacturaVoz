@@ -35,7 +35,7 @@ class V2Repo {
   static bool missing(Object e) =>
       e is PostgrestException && (e.code == '42P01' || e.code == 'PGRST205' || e.code == 'PGRST202' || e.code == '42883' || e.code == '42703' || e.code == 'PGRST204');
 
-  static String missingHint(Object e) => missing(e) ? 'Falta ejecutar las migraciones v2.0 (20261104 a 20261112) en Supabase.' : friendly(e);
+  static String missingHint(Object e) => missing(e) ? setupMissing('migraciones v2.0 (20261104 a 20261112)') : friendly(e);
 
   // ═══════════ Configuración del negocio ═══════════
   static OrgSettings? _settingsCache;
@@ -227,17 +227,50 @@ class V2Repo {
   // A3: el mismo enlace firmado se reutiliza mientras sea válido → la imagen sale de la caché y no se descarga de nuevo.
   static final Map<String, (String, DateTime)> _signed = {};
 
+  // Una sola petición por ruta aunque varias tarjetas pidan la misma foto a la vez.
+  static final Map<String, Future<String?>> _signing = {};
+
   static Future<String?> signedUrl(String? path, {int seconds = 3600}) async {
     if (path == null || path.isEmpty) return null;
     final hit = _signed[path];
     if (hit != null && hit.$2.isAfter(DateTime.now())) return hit.$1;
-    try {
-      final url = await _db.storage.from(bucket).createSignedUrl(path, seconds);
-      if (_signed.length > 500) _signed.clear();
-      _signed[path] = (url, DateTime.now().add(Duration(seconds: seconds - 120)));
-      return url;
-    } catch (_) {
-      return null;
+    final pending = _signing[path];
+    if (pending != null) return pending;
+    final job = () async {
+      try {
+        final url = await _db.storage.from(bucket).createSignedUrl(path, seconds);
+        if (_signed.length > 2000) _signed.clear();
+        _signed[path] = (url, DateTime.now().add(Duration(seconds: seconds - 120)));
+        return url;
+      } catch (_) {
+        return null;
+      } finally {
+        _signing.remove(path);
+      }
+    }();
+    _signing[path] = job;
+    return job;
+  }
+
+  /// Firma muchas fotos en UNA llamada (catálogo y caja) y las deja en caché: las tarjetas ya no piden una por una.
+  static Future<void> prefetchSignedUrls(Iterable<String> paths, {int seconds = 3600}) async {
+    final now = DateTime.now();
+    final todo = <String>{
+      for (final p in paths)
+        if (p.isNotEmpty && !(_signed[p]?.$2.isAfter(now) ?? false) && !_signing.containsKey(p)) p,
+    }.toList();
+    for (var i = 0; i < todo.length; i += 200) {
+      final chunk = todo.sublist(i, i + 200 > todo.length ? todo.length : i + 200);
+      try {
+        final results = await _db.storage.from(bucket).createSignedUrlsResult(chunk, seconds);
+        final until = DateTime.now().add(Duration(seconds: seconds - 120));
+        if (_signed.length + results.length > 2000) _signed.clear();
+        for (final r in results) {
+          if (r is SignedUrlSuccess) _signed[r.path] = (r.signedUrl, until);
+        }
+      } catch (_) {
+        return; // Sin conexión: cada foto se pedirá sola, como antes.
+      }
     }
   }
 
@@ -535,7 +568,7 @@ class V2Repo {
     });
     final rows = _rows(r);
     if (rows.isEmpty || rows.first['quote_id'] == null) {
-      throw AppException('Supabase no devolvió el pedido de cocina.');
+      throw AppException('No se pudo guardar el pedido de cocina. Inténtalo de nuevo.');
     }
     return (id: rows.first['quote_id'] as String, number: rows.first['quote_number'] as String);
   }

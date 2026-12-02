@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AppException implements Exception {
@@ -21,6 +22,16 @@ bool isConfirmedStockRejection(Object error) =>
     error.code == '22023' &&
     error.message.startsWith('Stock insuficiente para ');
 
+/// v3.10: lo que ve el CLIENTE cuando a su cuenta le falta una actualización del servidor. Nunca nombres de archivos
+/// SQL ni de Supabase: eso no lo entiende un bodeguero. En modo desarrollo se agrega la pista técnica para el programador.
+String setupMissing([String? devDetail]) {
+  const user = 'Esta función todavía no está activa en tu cuenta. Escríbenos por WhatsApp y la activamos.';
+  return kDebugMode && devDetail != null ? '$user [Desarrollo: $devDetail]' : user;
+}
+
+/// Mensaje para el cliente con una pista técnica que solo se ve en modo desarrollo.
+String forUser(String message, [String? devDetail]) => kDebugMode && devDetail != null ? '$message [Desarrollo: $devDetail]' : message;
+
 /// Mensaje para el usuario. Explica la causa probable y deja un código corto para soporte;
 /// nunca incluye claves, tokens ni respuestas completas del servidor.
 String friendly(Object e) {
@@ -31,10 +42,10 @@ String friendly(Object e) {
     }
     final c = e.code ?? '';
     if (c == '42P01' || c == 'PGRST205' || c == 'PGRST200') {
-      return 'Falta preparar la base de datos: ejecuta las migraciones SQL en Supabase. ($c)';
+      return setupMissing('faltan tablas: ejecuta las migraciones SQL en Supabase ($c)');
     }
     if (c == '42703' || c == 'PGRST204') {
-      return 'La base de datos está desactualizada: ejecuta las migraciones SQL en Supabase. ($c)';
+      return setupMissing('faltan columnas: ejecuta las migraciones SQL en Supabase ($c)');
     }
     if (c == '23505') return 'Ya existe un elemento con ese nombre. ($c)';
     if (c == '23514') return 'Hay un dato fuera de rango (por ejemplo, un precio negativo). ($c)';

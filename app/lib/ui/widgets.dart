@@ -366,16 +366,19 @@ class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  // v3.10: la curva se crea una sola vez (antes, una nueva en cada cuadro) y la opacidad la aplica FadeTransition
+  // directamente en la capa, sin reconstruir la tarjeta 60 veces por segundo.
+  late final Animation<double> _a = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.of(context).disableAnimations) return widget.child;
-    final a = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
-    return AnimatedBuilder(
-      animation: a,
-      child: widget.child,
-      builder: (context, child) => Opacity(
-        opacity: a.value,
-        child: Transform.translate(offset: Offset(0, (1 - a.value) * widget.dy), child: child),
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    return FadeTransition(
+      opacity: _a,
+      child: AnimatedBuilder(
+        animation: _a,
+        child: widget.child,
+        builder: (context, child) => Transform.translate(offset: Offset(0, (1 - _a.value) * widget.dy), child: child),
       ),
     );
   }

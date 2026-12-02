@@ -458,7 +458,7 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
       );
       if (shared) Haptics.success();
     } catch (e) {
-      _snack(ProRepo.isMissingMigration(e) ? 'Falta ejecutar la migración 20261101_negocio_pro.sql en Supabase.' : friendly(e));
+      _snack(ProRepo.isMissingMigration(e) ? setupMissing('migración 20261101_negocio_pro.sql') : friendly(e));
       if (mounted) setState(() => _busy = false);
     }
   }

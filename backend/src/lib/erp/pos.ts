@@ -150,3 +150,18 @@ export function couponProblemAt(c: { active: boolean; expires_on: string | null;
   if (c.max_uses != null && c.uses >= c.max_uses) return "Ese cupón ya se usó todas las veces permitidas.";
   return null;
 }
+
+/**
+ * Keyboard shortcuts for the till on a PC (v3.10), like desktop POS systems: the hands never leave the keyboard.
+ * Only keys the browser lets a page take (F11 full screen and F12 developer tools are left alone).
+ */
+export type PosShortcut = "buscar" | "cobrar" | "efectivo" | "yape" | "plin" | "tarjeta" | "transferencia";
+export const posShortcuts: Record<string, PosShortcut> = {
+  F2: "buscar", F4: "cobrar", F6: "efectivo", F7: "yape", F8: "plin", F9: "tarjeta", F10: "transferencia",
+};
+export const posShortcutHelp = "F2 buscar · F4 cobrar · F6 efectivo · F7 Yape · F8 Plin · F9 tarjeta · F10 transferencia";
+/** The action for a key press, or null (only the bare F-keys: Ctrl/Alt/Meta combinations stay with the browser). */
+export function posShortcut(e: { key: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean }): PosShortcut | null {
+  if (e.ctrlKey || e.altKey || e.metaKey) return null;
+  return posShortcuts[e.key] ?? null;
+}

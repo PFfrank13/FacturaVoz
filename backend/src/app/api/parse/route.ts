@@ -133,7 +133,7 @@ export async function POST(req: Request) {
     p_per_day: MAX_PER_DAY,
   });
   if (quotaErr) console.error("parse: quota rpc failed", quotaErr.code);
-  if (quotaErr) return json({ error: "Falta ejecutar la migración de cuotas en Supabase", code: "quota_rpc" }, 500);
+  if (quotaErr) return json({ error: "Esta función todavía no está activa en tu cuenta. Escríbenos por WhatsApp y la activamos.", code: "quota_rpc" }, 500);
   if (allowed !== true) return json({ error: "Demasiadas solicitudes, espera un momento" }, 429, { "Retry-After": "60" });
 
   const key = process.env.GROQ_API_KEY;

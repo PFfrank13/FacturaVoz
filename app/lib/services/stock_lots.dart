@@ -3,6 +3,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'repo.dart';
+import '../logic/shrink.dart' show ShrinkRow;
 import '../errors.dart';
 
 const lossReasons = <String, String>{
@@ -13,6 +14,72 @@ const lossReasons = <String, String>{
   'canje': 'Devuelto al proveedor',
   'otro': 'Otro motivo',
 };
+
+/// Qué significa cada motivo, en palabras del dueño (v3.10). Mismo texto que la web (lib/erp/lots.ts).
+const lossReasonHints = <String, String>{
+  'vencido': 'Pasó su fecha de vencimiento',
+  'danado': 'Se rompió, se malogró o se derramó',
+  'robo': 'No está y no se vendió',
+  'consumo': 'Lo usaste tú o tu personal',
+  'canje': 'Se lo devolviste a tu proveedor',
+  'otro': 'Escribe cuál en la nota',
+};
+
+/// Explicación corta de qué es una merma (misma frase en la app y la web).
+const lossExplainer = 'Una merma es mercadería que ya no vas a vender: se venció, se rompió, se perdió o la usaste en el negocio. '
+    'Al registrarla, tu stock queda cuadrado y sabes cuánto dinero se fue.';
+
+/// Una merma ya registrada (tabla stock_losses).
+class LossEntry {
+  const LossEntry({required this.id, required this.productName, required this.quantity, required this.reason, this.note, this.unitCost, required this.createdAt});
+  final String id;
+  final String productName;
+  final double quantity;
+  final String reason;
+  final String? note;
+  final double? unitCost;
+  final DateTime createdAt;
+
+  /// Dinero perdido (cantidad × costo); null si el producto no tenía costo.
+  double? get value => unitCost == null ? null : quantity * unitCost!;
+
+  factory LossEntry.fromJson(Map<String, dynamic> j) {
+    final p = j['product'];
+    final product = p is List ? (p.isEmpty ? null : p.first) : p;
+    return LossEntry(
+      id: j['id'] as String,
+      productName: ((product as Map?)?['name'] ?? 'Producto') as String,
+      quantity: (j['quantity'] as num).toDouble(),
+      reason: (j['reason'] ?? 'otro') as String,
+      note: j['note'] as String?,
+      unitCost: (j['unit_cost'] as num?)?.toDouble(),
+      createdAt: DateTime.parse(j['created_at'] as String),
+    );
+  }
+}
+
+/// Total del mes y por motivo (de mayor a menor), y cuántas mermas no tienen costo. Igual que summarizeLosses de la web.
+({double total, List<({String reason, double value, int count})> byReason, int uncosted}) summarizeLosses(List<LossEntry> rows) {
+  final by = <String, ({double value, int count})>{};
+  var total = 0.0;
+  var uncosted = 0;
+  for (final r in rows) {
+    final v = r.value ?? 0;
+    if (r.value == null) uncosted++;
+    total += v;
+    final cur = by[r.reason] ?? (value: 0.0, count: 0);
+    by[r.reason] = (value: cur.value + v, count: cur.count + 1);
+  }
+  final list = [for (final e in by.entries) (reason: e.key, value: (e.value.value * 100).round() / 100, count: e.value.count)]
+    ..sort((a, b) => b.value != a.value ? b.value.compareTo(a.value) : b.count.compareTo(a.count));
+  return (total: (total * 100).round() / 100, byReason: list, uncosted: uncosted);
+}
+
+/// Inicio del mes en Lima (UTC−5), como la web: '2026-12-01T05:00:00Z'.
+String limaMonthStartIso(DateTime nowUtc) {
+  final lima = nowUtc.toUtc().subtract(const Duration(hours: 5));
+  return '${lima.year.toString().padLeft(4, '0')}-${lima.month.toString().padLeft(2, '0')}-01T05:00:00Z';
+}
 
 class LotStatus {
   const LotStatus({
@@ -103,6 +170,30 @@ class StockLotsRepo {
     });
     final row = (rows as List).isEmpty ? null : Map<String, dynamic>.from(rows.first as Map);
     return ((row?['stock_after'] ?? 0) as num).toDouble();
+  }
+
+  /// Mermas de este mes (las más recientes primero).
+  static Future<List<LossEntry>> lossesThisMonth() async {
+    final rows = await _db.from('stock_losses')
+        .select('id, quantity, reason, note, unit_cost, created_at, product:products(name)')
+        .eq('org_id', _org).gte('created_at', limaMonthStartIso(DateTime.now().toUtc()))
+        .order('created_at', ascending: false).limit(300);
+    return [for (final r in rows as List) LossEntry.fromJson(Map<String, dynamic>.from(r as Map))];
+  }
+
+  /// Mermas desde [sinceIso] con producto, categoría y quién la registró (para el módulo completo de mermas).
+  static Future<List<ShrinkRow>> shrinkRows({required String sinceIso}) async {
+    final res = await Future.wait<dynamic>([
+      _db.from('stock_losses')
+          .select('id, product_id, quantity, reason, note, unit_cost, created_at, user_id, product:products(name, category)')
+          .eq('org_id', _org).gte('created_at', sinceIso).order('created_at', ascending: false).limit(3000),
+      _db.from('organization_members').select('user_id, display_name').eq('org_id', _org).then((v) => v, onError: (Object _) => const []),
+    ]);
+    final names = <String, String>{
+      for (final m in res[1] as List)
+        if ((m as Map)['user_id'] != null) m['user_id'] as String: ((m['display_name'] ?? '') as String),
+    };
+    return [for (final r in res[0] as List) ShrinkRow.fromJson(Map<String, dynamic>.from(r as Map), names: names)];
   }
 
   static Future<void> addLot({required String productId, required DateTime expiresOn, required double quantity, String? code}) async {

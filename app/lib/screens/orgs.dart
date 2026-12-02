@@ -199,11 +199,11 @@ class _OrgsScreenState extends State<OrgsScreen> {
             ),
       body: SafeArea(
         child: _s.orgs.isEmpty
-            ? const Padding(
-                padding: EdgeInsets.all(24),
+            ? Padding(
+                padding: const EdgeInsets.all(24),
                 child: EmptyState(
                   title: 'Multi-empresa aún no está activo',
-                  body: 'Ejecuta la migración 20261027_multitenant.sql en Supabase y vuelve a abrir la app.',
+                  body: setupMissing('migración 20261027_multitenant.sql'),
                 ),
               )
             : ListView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, 

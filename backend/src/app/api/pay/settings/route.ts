@@ -40,6 +40,6 @@ export async function POST(req: Request) {
   }
   const { error: e1 } = await admin.from("org_secrets").upsert({ org_id: orgId, mp_token_enc: seal(token), updated_at: new Date().toISOString() });
   const { error: e2 } = await admin.from("org_pay_settings").upsert({ org_id: orgId, mp_enabled: true, updated_at: new Date().toISOString() });
-  if (e1 || e2) return json({ error: "Falta ejecutar la migración 20261101_negocio_pro.sql" }, 500);
+  if (e1 || e2) return json({ error: "Esta función todavía no está activa en tu cuenta. Escríbenos por WhatsApp y la activamos." }, 500);
   return json({ ok: true, mp_enabled: true });
 }

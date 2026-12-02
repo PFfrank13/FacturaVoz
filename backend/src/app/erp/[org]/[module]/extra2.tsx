@@ -6,11 +6,12 @@ import { money, totals } from "@/lib/schemas";
 import { limaDate } from "@/lib/erp/receipts";
 import { estimateTaxes, type Regime } from "@/lib/taxes";
 import { suggestMatches, type Receivable } from "@/lib/erp/bank";
-import NewInvoice from "@/components/NewInvoice";
+import { NewInvoice } from "@/components/erp/lazy";
 import LiveRefresh from "@/components/erp/LiveRefresh";
-import ImportCenter, { UndoImport } from "@/components/erp/ImportCenter";
-import QuotesBoard, { type QuoteRow } from "@/components/erp/QuotesBoard";
-import { BankImport, BankMatch, InStoreToggle, RecurringActions, RecurringForm, RecurringRun, RegimePicker, StoreForm, SurveyToggle } from "@/components/erp/GrowthBoards";
+import { ImportCenter, UndoImport } from "@/components/erp/lazy";
+import { QuotesBoard } from "@/components/erp/lazy";
+import { type QuoteRow } from "@/components/erp/QuotesBoard";
+import { BankImport, BankMatch, InStoreToggle, RecurringActions, RecurringForm, RecurringRun, RegimePicker, StoreForm, SurveyToggle } from "@/components/erp/lazy";
 
 type Ctx = Awaited<ReturnType<typeof workspaceContext>>;
 const addDay = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };

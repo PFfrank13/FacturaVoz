@@ -14,7 +14,7 @@ import {
   Act, AssignExpense, ConsentButton, DeleteJob, DeleteNote, DoneReminder, JobForm, KitchenBoard, MaterialForm, MilestoneForm, NewJob, NoticeAction, NoticeLink, PackageForm, PhotoForm,
   PrivateNoteForm, ReminderForm, SplitBill, StatusPicker, UseSession, VehicleForm, emptyJob, type KitchenOrder, type Opt,
 } from "@/components/erp/RubroBoards";
-import { BookingForm, PrintButton } from "@/components/erp/BookingSettings";
+import { BookingForm, PrintButton } from "@/components/erp/lazy";
 import { jobAction } from "@/app/erp/actions";
 
 type Ctx = Awaited<ReturnType<typeof workspaceContext>>;

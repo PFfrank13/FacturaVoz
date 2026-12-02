@@ -447,6 +447,37 @@
 .fv-ledger .is-warn { color: #ffb35c; }
 .fv-link { background: none; border: 0; padding: 0 0 0 10px; font: inherit; font-size: 12px; font-weight: 700; color: var(--erp-muted); text-decoration: underline; cursor: pointer; }
 .fv-link:hover { color: #ff6b6b; }
+/* Mermas entendibles (v3.10): igual que la app — motivos como tarjetas con explicación y el impacto antes de guardar. */
+.fv-section-title { font-size: 16px; font-weight: 800; margin: 6px 0 -8px; }
+.fv-loss-start .fv-create { display: grid; gap: 10px; }
+.fv-loss-form { display: grid; gap: 12px; }
+.fv-reasons { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; border: 0; padding: 0; margin: 0; }
+.fv-reasons legend { font-size: 13px; font-weight: 800; margin-bottom: 8px; padding: 0; }
+.fv-reason { display: grid; gap: 2px; text-align: left; padding: 12px; min-height: 92px; border-radius: 16px; border: 1px solid var(--erp-rim); background: var(--erp-pane); color: var(--erp-ink); font: inherit; cursor: pointer; }
+.fv-reason b { font-size: 18px; font-weight: 400; }
+.fv-reason small { color: var(--erp-muted); font-size: 12px; }
+.fv-reason[aria-pressed="true"] { border: 2px solid var(--erp-accent); background: color-mix(in srgb, var(--erp-accent) 10%, var(--erp-pane)); }
+.fv-loss-impact { margin: 0; padding: 12px 14px; border-radius: 14px; font-weight: 700; background: color-mix(in srgb, #ff6b6b 14%, var(--erp-pane)); }
+/* Mermas completas (v3.10): apartados, plan anti-mermas, rutina y tendencia de 6 meses. */
+.fv-tabs { margin: 4px 0 16px; }
+.fv-plan { display: grid; gap: 10px; }
+.fv-plan li { display: grid; gap: 4px; padding: 12px 14px 12px 18px; border-radius: 14px; border: 1px solid var(--erp-line); position: relative; }
+.fv-plan li::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 4px; border-radius: 4px; background: #6fb7ff; }
+.fv-plan li.is-p1::before { background: #ff6b6b; }
+.fv-plan li.is-p2::before { background: #ffb35c; }
+.fv-plan li span { color: var(--erp-muted); font-size: 14px; }
+.fv-plan li em { font-style: normal; font-size: 12px; font-weight: 800; color: var(--erp-accent); }
+.fv-routine { display: grid; gap: 8px; padding-left: 20px; }
+.fv-routine li { display: grid; gap: 2px; }
+.fv-routine li span { color: var(--erp-muted); font-size: 14px; }
+.fv-trend { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: end; gap: 8px; height: 150px; }
+.fv-trend div { display: grid; justify-items: center; gap: 4px; font-size: 11px; color: var(--erp-muted); }
+.fv-trend i { display: block; width: 100%; max-width: 42px; border-radius: 6px; background: color-mix(in srgb, var(--erp-accent) 35%, transparent); }
+.fv-trend .is-now i { background: var(--erp-accent); }
+/* Atajos de teclado de la caja (v3.10): solo en pantallas con teclado. */
+.fv-pos-pay kbd { font: inherit; font-size: 11px; font-weight: 800; padding: 1px 6px; margin-left: 6px; border-radius: 6px; border: 1px solid currentColor; opacity: .7; }
+.fv-pos-keys { margin: 6px 2px 0; }
+@media (hover: none), (max-width: 900px) { .fv-pos-pay kbd, .fv-pos-keys { display: none; } }
 .fv-buy-expiry { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 700; color: var(--erp-muted); }
 .fv-buy-expiry input { border: 1px solid var(--erp-rim); background: var(--erp-pane-strong); color: var(--erp-ink); border-radius: 10px; padding: 6px 10px; font: inherit; }
 .fv-buy-expiry small { font-weight: 500; }
@@ -494,6 +525,12 @@
 .fv-chips { display: flex; flex-wrap: wrap; gap: 8px; flex-basis: 100%; }
 .fv-chip { border: 1px solid var(--erp-rim); background: var(--erp-pane); color: var(--erp-ink); border-radius: 99px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .fv-chip[aria-pressed="true"] { border-color: var(--erp-accent); color: var(--erp-accent); background: color-mix(in srgb, var(--erp-accent) 8%, var(--erp-pane)); }
+/* v3.10 · Selector de categoría (igual que la app): las sugeridas se ven más suaves hasta que se eligen. */
+.fv-chip.is-suggested:not([aria-pressed="true"]) { border-style: dashed; color: var(--erp-muted); background: transparent; }
+.fv-category-picker { display: grid; gap: 8px; }
+.fv-category-picker .fv-caption { margin: 0 2px; }
+.fv-field-title { font-size: 13px; font-weight: 700; color: var(--erp-ink); }
+.fv-more { display: block; margin: 14px auto 0; }
 
 /* Carga de un módulo: respuesta inmediata al hacer clic */
 .fv-module-loading { display: grid; gap: 18px; padding-top: 8px; }

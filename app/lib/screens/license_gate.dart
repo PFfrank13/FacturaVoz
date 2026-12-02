@@ -278,7 +278,7 @@ class LicenseVerificationScreen extends StatelessWidget {
         const Text('No pudimos verificar tu licencia', textAlign: TextAlign.center,
           style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
-        const Text('Comprueba tu conexión con Supabase. No se registrarán ventas sin confirmar el plan.',
+        const Text('Comprueba tu conexión a internet. No se registrarán ventas sin confirmar el plan.',
           textAlign: TextAlign.center),
         const SizedBox(height: 20),
         FilledButton.icon(onPressed: Access.instance.load,

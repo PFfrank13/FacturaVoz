@@ -5,10 +5,12 @@ import { money } from "@/lib/schemas";
 import { limaDate } from "@/lib/erp/receipts";
 import { waPhone } from "@/lib/erp/clients";
 import LiveRefresh from "@/components/erp/LiveRefresh";
-import { ClaimActions, CreditLimit, PayForm, RemindButton } from "@/components/erp/MoneyBoards";
-import { ScanExpense } from "@/components/erp/OwnerBoards";
-import { AgentBoard, OwnerPinForm, type AgentTask } from "@/components/erp/OwnerTools";
-import { ApiBoard, type ApiKey, type Hook } from "@/components/erp/ApiBoard";
+import { ClaimActions, CreditLimit, PayForm, RemindButton } from "@/components/erp/lazy";
+import { ScanExpense } from "@/components/erp/lazy";
+import { AgentBoard, OwnerPinForm } from "@/components/erp/lazy";
+import { type AgentTask } from "@/components/erp/OwnerTools";
+import { ApiBoard } from "@/components/erp/lazy";
+import { type ApiKey, type Hook } from "@/components/erp/ApiBoard";
 import {
   addDaysIso, aging, clientKey, clientMessage, creditLevel, daysBetween, deltaText, forecastCash, isReceivable, profitOf, scoreClient, segmentClients, segmentLabel,
   type Activity, type PayStats, type Receivable, type Segment,

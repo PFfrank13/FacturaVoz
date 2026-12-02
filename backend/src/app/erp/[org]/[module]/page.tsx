@@ -4,22 +4,27 @@ import { workspaceContext } from "@/lib/erp/context";
 import { modules, moduleAllowed, featureLimit, can, hasFeature, visibleModules } from "@/lib/erp/access";
 import DataTable from "@/components/erp/DataTable";
 import CreateRecord from "@/components/erp/CreateRecord";
-import ProductBoard, { type ProductRow } from "@/components/erp/ProductBoard";
-import NewProductForm from "@/components/erp/ProductForm";
-import { ExpiryOverview } from "@/components/erp/LotsAndLosses";
-import InventoryCount from "@/components/erp/InventoryCount";
-import BulkPrices from "@/components/erp/BulkPrices";
+import { ProductBoard } from "@/components/erp/lazy";
+import { type ProductRow } from "@/components/erp/ProductBoard";
+import { NewProductForm } from "@/components/erp/lazy";
+import { categoryCounts } from "@/lib/erp/categories";
+import { ExpiryOverview } from "@/components/erp/lazy";
+import { InventoryCount } from "@/components/erp/lazy";
+import { BulkPrices } from "@/components/erp/lazy";
 import type { LossRow, LotStatus } from "@/lib/erp/lots";
 import LiveRefresh from "@/components/erp/LiveRefresh";
-import ReceiptsBoard from "@/components/erp/ReceiptsBoard";
+import { ReceiptsBoard } from "@/components/erp/lazy";
 import type { ReceiptRow } from "@/lib/erp/receipts";
-import ClientsBoard from "@/components/erp/ClientsBoard";
-import CashBoard from "@/components/erp/CashBoard";
-import ShiftPanel, { type ShiftRow } from "@/components/erp/ShiftPanel";
-import BranchesBoard, { type Branch, type BranchProduct, type TransferRow } from "@/components/erp/BranchesBoard";
-import PurchasesBoard, { type PurchaseProduct } from "@/components/erp/PurchasesBoard";
-import PaymentsBoard from "@/components/erp/PaymentsBoard";
-import LoyaltyBoard from "@/components/erp/LoyaltyBoard";
+import { ClientsBoard } from "@/components/erp/lazy";
+import { CashBoard } from "@/components/erp/lazy";
+import { ShiftPanel } from "@/components/erp/lazy";
+import { type ShiftRow } from "@/components/erp/ShiftPanel";
+import { BranchesBoard } from "@/components/erp/lazy";
+import { type Branch, type BranchProduct, type TransferRow } from "@/components/erp/BranchesBoard";
+import { PurchasesBoard } from "@/components/erp/lazy";
+import { type PurchaseProduct } from "@/components/erp/PurchasesBoard";
+import { PaymentsBoard } from "@/components/erp/lazy";
+import { LoyaltyBoard } from "@/components/erp/lazy";
 import type { Coupon, LoyaltyRow, Promotion } from "@/lib/erp/loyalty";
 import { monthBounds, parseMonth, type PaymentRow } from "@/lib/erp/payments";
 import { lastSupplierByProduct, suggestOrder, type PurchaseRow, type Velocity } from "@/lib/erp/purchases";
@@ -39,16 +44,16 @@ const liveCash = ["cash_movements", "payments", "invoices", "credit_ledger", "ca
 const livePurchases = ["products"] as const;
 const livePayments = ["payments"] as const;
 const liveInventory = ["products", "product_lots", "stock_losses"] as const;
-import NewInvoice from "@/components/NewInvoice";
+import { NewInvoice } from "@/components/erp/lazy";
 import { renderExtra } from "./extra";
 import { renderExtra2 } from "./extra2";
 import { renderExtra3 } from "./extra3";
 import { renderExtra4 } from "./extra4";
 import { renderExtra5 } from "./extra5";
 import { money } from "@/lib/schemas";
-import { BrandingForm, BusinessForm, CancelInvite, InviteForm, MemberEditor, PaySettingsForm, SunatForm } from "@/components/erp/SettingsBoards";
+import { BrandingForm, BusinessForm, CancelInvite, InviteForm, MemberEditor, PaySettingsForm, SunatForm } from "@/components/erp/lazy";
 
-export default async function ModulePage({ params, searchParams }: { params: Promise<{ org: string; module: string }>; searchParams: Promise<{ page?: string; from?: string; to?: string; dia?: string; desde?: string; hasta?: string; mes?: string; seg?: string; pagina?: string; buscar?: string; job?: string; q?: string; cliente?: string; dias?: string; mesas?: string }> }) {
+export default async function ModulePage({ params, searchParams }: { params: Promise<{ org: string; module: string }>; searchParams: Promise<{ page?: string; from?: string; to?: string; dia?: string; desde?: string; hasta?: string; mes?: string; seg?: string; pagina?: string; buscar?: string; job?: string; q?: string; cliente?: string; dias?: string; mesas?: string; ver?: string; periodo?: string; motivo?: string }> }) {
   const { org, module: id } = await params;
   const c = await workspaceContext(org);
   const m = modules.find(m => m.id === id);
@@ -405,14 +410,15 @@ export default async function ModulePage({ params, searchParams }: { params: Pro
     });
     const salesTotal = sales.data ? Number((sales.data as { sales_total?: number | string }).sales_total ?? 0) : null;
     return <><section className="fv-heading"><div className="fv-heading-row"><p className="fv-eyebrow">{inventory ? "EXISTENCIAS" : "CATÁLOGO"} / {c.organization.name}</p><LiveRefresh org={org} tables={inventory ? liveInventory : liveProducts} /></div><h1>{title}</h1><p>{inventory ? "Stock, fechas de vencimiento y mermas con su motivo. Es el mismo inventario que vende el móvil." : "El mismo catálogo que vende el móvil. Lo que cambies aquí aparece allá al instante, y al revés."}</p></section>
-      {can(c.access, "products_edit") && <div className="fv-actions-row"><NewProductForm org={org} taxRate={Number(c.organization.default_tax_rate ?? 18)} categories={[...new Set(rows.map(r => r.category).filter((x): x is string => !!x))].sort()} /></div>}
+      {can(c.access, "products_edit") && <div className="fv-actions-row"><NewProductForm org={org} taxRate={Number(c.organization.default_tax_rate ?? 18)} counts={[...categoryCounts(rows.map(r => r.category))]} sector={c.sector} hasStore={hasFeature(c.license, "tienda")} /></div>}
       {can(c.access, "products_edit") && id === "productos" && <div className="fv-actions-row"><BulkPrices org={org} currency={c.organization.currency || "PEN"} taxRate={Number(c.organization.default_tax_rate ?? 18)}
         products={products.filter(p => p.active && p.unit !== "ZZ").map(p => ({ id: p.id, name: p.name, category: p.category, unit_price: Number(p.unit_price), unit_cost: p.unit_cost == null ? null : Number(p.unit_cost) }))} /></div>}
       {inventory && can(c.access, "products_edit") && <div className="fv-actions-row"><InventoryCount org={org} currency={c.organization.currency || "PEN"}
         products={products.filter(p => p.active && p.stock != null).map(p => ({ id: p.id, name: p.name, category: p.category, stock: Number(p.stock), unit: p.unit, unit_cost: p.unit_cost == null ? null : Number(p.unit_cost) }))} /></div>}
-      {inventory && !lotRes.error && <ExpiryOverview org={org} lots={lots} losses={losses} currency={c.organization.currency || "PEN"} salesTotal={salesTotal} canEdit={can(c.access, "products_edit")} />}
+      {inventory && !lotRes.error && <ExpiryOverview org={org} lots={lots} losses={losses} currency={c.organization.currency || "PEN"} salesTotal={salesTotal} canEdit={can(c.access, "products_edit")}
+        products={products.filter(p => p.active && p.stock != null && Number(p.stock) > 0).map(p => ({ id: p.id, name: p.name, stock: Number(p.stock), unit: p.unit, unit_cost: p.unit_cost == null ? null : Number(p.unit_cost) }))} />}
       {result.error ? <div className="fv-empty" role="alert"><h2>No pudimos cargar los productos</h2><p>Pulsa Actualizar para reintentar. No se han modificado tus datos.</p></div>
-        : <ProductBoard org={org} rows={products} currency={c.organization.currency || "PEN"} canEdit={can(c.access, "products_edit")} canKardex={c.access.is_admin === true} canLots={inventory} taxRate={Number(c.organization.default_tax_rate ?? 18)} />}
+        : <ProductBoard org={org} rows={products} currency={c.organization.currency || "PEN"} canEdit={can(c.access, "products_edit")} canKardex={c.access.is_admin === true} canLots={inventory} taxRate={Number(c.organization.default_tax_rate ?? 18)} sector={c.sector} hasStore={hasFeature(c.license, "tienda")} />}
     </>;
   }
   const rawPage = Number((await searchParams).page ?? 1);

@@ -69,7 +69,7 @@ class _PaySettingsScreenState extends State<PaySettingsScreen> {
       _note.text = s.note;
       setState(() => _s = s);
     } catch (e) {
-      if (mounted) setState(() => _error = ProRepo.isMissingMigration(e) ? 'Falta ejecutar la migración 20261101_negocio_pro.sql en Supabase.' : friendly(e));
+      if (mounted) setState(() => _error = ProRepo.isMissingMigration(e) ? setupMissing('migración 20261101_negocio_pro.sql') : friendly(e));
     }
   }
 

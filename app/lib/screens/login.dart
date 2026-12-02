@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../errors.dart';
 import '../config.dart';
 import 'employee_login.dart';
 import '../ui/theme.dart';
@@ -112,20 +113,22 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   String _explainSendError(AuthException e) {
     final m = e.message.toLowerCase();
     if (m.contains('rate limit') || m.contains('too many') || e.statusCode == '429') {
-      return 'Supabase limita los correos de su servicio gratuito (unos pocos por hora). Espera una hora, '
-          'configura un SMTP propio en Supabase o entra con contraseña.';
+      return forUser('Se enviaron demasiados correos. Espera unos minutos o entra con tu contraseña.',
+          'Supabase limita los correos del plan gratis: configura un SMTP propio');
     }
     if (m.contains('not authorized') || m.contains('not allowed') || m.contains('cannot be used')) {
-      return 'Supabase solo envía correos a miembros de tu equipo mientras no configures un SMTP propio. '
-          'Configura SMTP o entra con contraseña.';
+      return forUser('No pudimos enviarte el correo. Entra con tu contraseña o escríbenos.',
+          'Supabase solo envía a miembros del equipo sin SMTP propio');
     }
     if (m.contains('signups not allowed') || m.contains('otp') && m.contains('disabled')) {
-      return 'El registro por código está desactivado en Supabase (Authentication → Providers → Email).';
+      return forUser('El acceso por código no está disponible. Entra con tu contraseña.',
+          'Supabase → Authentication → Providers → Email');
     }
     if (m.contains('sending') || m.contains('smtp') || e.statusCode == '500') {
-      return 'Supabase no pudo enviar el correo (revisa Authentication → Emails/SMTP). Mientras tanto, entra con contraseña.';
+      return forUser('No pudimos enviarte el correo. Mientras tanto, entra con tu contraseña.',
+          'revisa Supabase → Authentication → Emails/SMTP');
     }
-    return 'No se pudo enviar el código (${e.message}). Entra con contraseña mientras lo revisas.';
+    return forUser('No se pudo enviar el código. Entra con tu contraseña.', e.message);
   }
 
   Future<void> _verify() async {
@@ -216,8 +219,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                   : m.contains('password')
                       ? 'La contraseña es muy débil. Usa 8 o más caracteres con letras y números.'
                       : m.contains('signups not allowed') || m.contains('disabled')
-                          ? 'El registro está desactivado en Supabase (Authentication → Sign In / Providers → Email).'
-                          : 'No se pudo crear la cuenta: ${e.message}';
+                          ? forUser('Por ahora no se pueden crear cuentas desde aquí. Escríbenos y te la creamos.', 'registro desactivado en Supabase → Authentication')
+                          : forUser('No se pudo crear la cuenta. Inténtalo de nuevo.', e.message);
       if (mounted) setState(() => _msg = text);
     } catch (_) {
       if (mounted) setState(() => _msg = _offlineMsg);
@@ -246,13 +249,13 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           : m.contains('invalid login') || m.contains('invalid credentials')
           ? 'Correo o contraseña incorrectos'
           : m.contains('not confirmed')
-              ? 'El correo no está confirmado en Supabase (marca Auto Confirm User)'
+              ? forUser('Tu correo aún no está confirmado. Revisa tu bandeja de entrada.', 'o marca Auto Confirm User en Supabase')
               : m.contains('api key') || m.contains('apikey')
-                  ? 'La clave anon de Supabase con la que se compiló la app no es válida'
-                  : 'No se pudo entrar: ${e.message}';
+                  ? forUser('La app necesita actualizarse. Descarga la última versión.', 'clave anon de Supabase inválida en la compilación')
+                  : forUser('No se pudo entrar. Revisa tu correo y contraseña.', e.message);
       if (mounted) setState(() => _msg = text);
     } catch (e) {
-      if (mounted) setState(() => _msg = 'Sin conexión con Supabase (${e.runtimeType}). Revisa internet.');
+      if (mounted) setState(() => _msg = forUser('Sin conexión con el servidor. Revisa tu internet.', '${e.runtimeType}'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -507,7 +510,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             t,
             'Google',
             Text('G', style: TextStyle(fontFamily: 'Inter', fontSize: 20, fontWeight: FontWeight.w800, color: t.colorScheme.primary)),
-            Config.googleLogin ? _google : () => _soon('El acceso con Google se activa al configurarlo en Supabase (docs/GOOGLE_LOGIN.md).'),
+            Config.googleLogin ? _google : () => _soon(forUser('El acceso con Google aún no está disponible.', 'configúralo en Supabase: docs/GOOGLE_LOGIN.md')),
           ),
           const SizedBox(width: 12),
           _social(

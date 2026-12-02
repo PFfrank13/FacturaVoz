@@ -50,7 +50,7 @@ Future<double?> showGoalSheet(BuildContext context, {double? current, double sal
         } catch (e) {
           setS(() {
             saving = false;
-            err = ProRepo.isMissingMigration(e) ? 'Falta ejecutar la migración 20261102_revolucion.sql.' : friendly(e);
+            err = ProRepo.isMissingMigration(e) ? setupMissing('migración 20261102_revolucion.sql') : friendly(e);
           });
         }
       }

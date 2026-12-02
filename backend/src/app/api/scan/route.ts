@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   if (!mime) return json({ error: "Formato de imagen no válido (usa JPG o PNG)" }, 400);
 
   const { data: allowed, error: qErr } = await auth.supabase.rpc("consume_api_quota", { p_per_minute: 5, p_per_day: 100 });
-  if (qErr) return json({ error: "Falta ejecutar la migración de cuotas en Supabase", code: "quota_rpc" }, 500);
+  if (qErr) return json({ error: "Esta función todavía no está activa en tu cuenta. Escríbenos por WhatsApp y la activamos.", code: "quota_rpc" }, 500);
   if (allowed !== true) return json({ error: "Demasiadas lecturas seguidas. Espera un minuto." }, 429);
 
   const dataUrl = `data:${mime};base64,${Buffer.from(bytes).toString("base64")}`;

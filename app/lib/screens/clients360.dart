@@ -69,7 +69,7 @@ class _Clients360ScreenState extends State<Clients360Screen> {
         }
       });
     } catch (e) {
-      if (mounted) setState(() => _error = ProRepo.isMissingMigration(e) ? 'Falta ejecutar la migración 20261102_revolucion.sql en Supabase.' : friendly(e));
+      if (mounted) setState(() => _error = ProRepo.isMissingMigration(e) ? setupMissing('migración 20261102_revolucion.sql') : friendly(e));
     }
   }
 

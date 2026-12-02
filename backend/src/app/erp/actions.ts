@@ -17,6 +17,7 @@ import { couponProblemAt, priceCart, type PosCoupon, type PosPromo, type Wholesa
 import { purchaseProblem, toCents, type PurchaseLine } from "@/lib/erp/purchases";
 import { mergeKardex, type KardexEntry } from "@/lib/erp/kardex";
 import { lossProblem, type LotStatus } from "@/lib/erp/lots";
+import { cleanCategory } from "@/lib/erp/categories";
 import { couponProblem, promoProblem } from "@/lib/erp/loyalty";
 import { newShelfPrice, pricingProblem, withTax, withoutTax, type PriceMode } from "@/lib/erp/pricing";
 
@@ -82,12 +83,24 @@ async function productContext(org: string, productId: string) {
   return { c } as const;
 }
 
+/** The organization's categories in use (for {@link cleanCategory}); an error only means no reuse. */
+async function orgCategories(db: Awaited<ReturnType<typeof workspaceContext>>["db"], org: string): Promise<string[]> {
+  try {
+    const { data } = await db.from("products").select("category").eq("org_id", org).not("category", "is", null).limit(5000);
+    return [...new Set(((data ?? []) as { category: string | null }[]).map(r => r.category ?? "").filter(Boolean))];
+  } catch {
+    return [];
+  }
+}
+
 export async function updateProduct(org: string, productId: string, _previous: FormResult, form: FormData): Promise<FormResult> {
   const ctx = await productContext(org, productId);
   if ("error" in ctx) return { ok: false, message: ctx.error! };
   const parsed = productEditSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { ok: false, message: "Revisa el nombre, el precio y el stock mínimo." };
-  const { name: productName, category, reorder_point, unit_cost, active, icbper } = parsed.data;
+  const { name: productName, reorder_point, unit_cost, active, icbper } = parsed.data;
+  // Same category rules as the app: an existing category written differently is reused, never duplicated.
+  const category = cleanCategory(parsed.data.category, await orgCategories(ctx.c.db, org));
   // The web form sends the price WITH IGV (what the customer pays); the row keeps it without IGV for SUNAT.
   const rate = Number(ctx.c.organization?.default_tax_rate ?? 18);
   const toNet = (g: number) => Math.round((g / (1 + rate / 100)) * 100) / 100;
@@ -99,7 +112,7 @@ export async function updateProduct(org: string, productId: string, _previous: F
     wholesale_price: w === "" || w == null ? null : toNet(w), wholesale_min_qty: w === "" || w == null ? null : (parsed.data.wholesale_min === "" ? null : parsed.data.wholesale_min ?? null),
   } : {};
   const result = await ctx.c.db.from("products")
-    .update({ name: productName, unit_price, ...extras, category: category || null, reorder_point: reorder_point === "" ? null : reorder_point, active: active === "on",
+    .update({ name: productName, unit_price, ...extras, category, reorder_point: reorder_point === "" ? null : reorder_point, active: active === "on",
       // Only touch the cost when the form sends it, so other editors never erase it.
       ...(unit_cost === undefined ? {} : { unit_cost: unit_cost === "" ? null : unit_cost }),
       // The bag checkbox is only rendered for unit products; its hidden marker says the form carried it.
@@ -1862,7 +1875,7 @@ export async function createProduct(org: string, _previous: FormResult, form: Fo
   }
   const { data, error } = await ctx.c.db.from("products").insert({
     org_id: org, user_id: ctx.c.user.id, name: d.name, unit: d.unit, unit_price: net(gross), unit_cost: cost, active: true,
-    category: d.category || null, sku: d.sku || null, barcode, description: d.description || null,
+    category: cleanCategory(d.category, await orgCategories(ctx.c.db, org)), sku: d.sku || null, barcode, description: d.description || null,
     wholesale_price: wGross != null ? net(wGross) : null, wholesale_min_qty: wGross != null ? wMin : null,
     stock, reorder_point: reorder, icbper: d.unit === "NIU" && d.icbper === "on", in_store: d.in_store === "on", featured: d.featured === "on",
   }).select("id").single();

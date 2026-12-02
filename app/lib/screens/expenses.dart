@@ -99,7 +99,7 @@ Future<bool> showExpenseSheet(BuildContext context, {Expense? prefill}) async {
         } catch (e) {
           setS(() {
             saving = false;
-            err = ProRepo.isMissingMigration(e) ? 'Falta ejecutar la migración 20261101_negocio_pro.sql.' : friendly(e);
+            err = ProRepo.isMissingMigration(e) ? setupMissing('migración 20261101_negocio_pro.sql') : friendly(e);
           });
         }
       }
@@ -240,7 +240,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> with LiveReload<Expense
       LiveCache.put(key, list);
       if (mounted) setState(() => _items = list);
     } catch (e) {
-      if (mounted) setState(() => _error = ProRepo.isMissingMigration(e) ? 'Falta ejecutar la migración 20261101_negocio_pro.sql en Supabase.' : friendly(e));
+      if (mounted) setState(() => _error = ProRepo.isMissingMigration(e) ? setupMissing('migración 20261101_negocio_pro.sql') : friendly(e));
     }
   }
 
