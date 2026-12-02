@@ -142,6 +142,15 @@ if ($InstallOnDevice) {
     if ($connected.Count -ne 1) {
         throw "Se requiere exactamente un teléfono Android autorizado por ADB."
     }
+    # Android no instala un número interno menor que el instalado (INSTALL_FAILED_VERSION_DOWNGRADE):
+    # se avisa antes, en palabras claras, en vez del error de adb.
+    $newCode = [int](($version -split '\+', 2)[1])
+    $pkg = Invoke-Captured { & adb shell dumpsys package dev.solvexsoftware.facturavoz }
+    $installedCode = $pkg.Output | Select-String 'versionCode=(\d+)' | Select-Object -First 1 |
+        ForEach-Object { [int]$_.Matches[0].Groups[1].Value }
+    if ($installedCode -and $installedCode -gt $newCode) {
+        throw "El celular tiene la versión interna $installedCode y esta es $newCode. Android no instala una versión 'más vieja': sube el número después del + en app/pubspec.yaml por encima de $installedCode y vuelve a compilar."
+    }
     Run-Tool 'adb' @('install', '-r', $apk)
     Run-Tool 'adb' @('shell', 'monkey', '-p', 'dev.solvexsoftware.facturavoz',
                       '-c', 'android.intent.category.LAUNCHER', '1')

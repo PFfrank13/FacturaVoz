@@ -93,8 +93,10 @@ jobs:
             [ -n "${!v}" ] || { echo "::error::Falta la variable $v"; exit 1; }
           done
           version_name=$(grep '^version:' app/pubspec.yaml | sed -E 's/version: *([^+]+).*/\1/')
-          # 1000+ keeps every CI build above any build installed by hand.
-          echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          # The version code is the build number of pubspec.yaml, the same one local builds use, so a phone
+          # installed by hand and the automatic update always compare the same scale (see pubspec.yaml).
+          version_code=$(grep '^version:' app/pubspec.yaml | sed -E 's/.*\+([0-9]+).*/\1/')
+          echo "VERSION_CODE=$version_code" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$version_name" >> "$GITHUB_ENV"
           python3 - <<'EOF'
           import json, os
@@ -147,6 +149,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The same build number cannot be published twice: phones compare numbers, not commits.
+          if gh release view "android-v${VERSION_CODE}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::warning::La versión ${VERSION_CODE} ya estaba publicada. Sube el número de compilación en app/pubspec.yaml para publicar otra."
+            exit 0
+          fi
           gh release create "android-v${VERSION_CODE}" facturavoz.apk android-update.json \
             --repo "$GITHUB_REPOSITORY" --latest \
             --title "FacturaVoz ${VERSION_NAME} (${VERSION_CODE})" \

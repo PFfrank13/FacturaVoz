@@ -1,7 +1,9 @@
 name: facturavoz
 description: FacturaVoz - facturación por voz (Android, iOS y Web).
 publish_to: "none"
-version: 3.10.2+26
+# Número de compilación (después del +): desde 3.10.2 arranca en 3026 porque había teléfonos con compilaciones
+# «por procesador» (2000 + N, p. ej. 2023). Súbelo en 1 en cada versión; nunca lo bajes.
+version: 3.10.2+3026
 
 environment:
   sdk: ">=3.9.0 <4.0.0"
