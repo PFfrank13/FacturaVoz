@@ -64,16 +64,32 @@ foreach ($artifact in @($apk, $aab)) {
 }
 # Comprobar validez criptográfica de ambas firmas y continuidad del
 # certificado autorizado. Ninguna contraseña se pasa a estos comandos.
-$apkVerify = & $apksigner 'verify' '--verbose' '--print-certs' $apk 2>&1
-if ($LASTEXITCODE -ne 0) {
+# Java recientes escriben avisos («WARNING: A restricted method…») en stderr; con
+# ErrorActionPreference=Stop, PowerShell 5.1 los convierte en error y detenía el script aunque la
+# herramienta terminara bien. Se capturan como texto y se decide SOLO por el código de salida.
+function Invoke-Captured([scriptblock]$Command) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = @(& $Command 2>&1 | ForEach-Object { "$_" })
+        return [pscustomobject]@{ Output = $out; ExitCode = $LASTEXITCODE }
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+}
+$apkRun = Invoke-Captured { & $apksigner 'verify' '--verbose' '--print-certs' $apk }
+$apkVerify = $apkRun.Output
+if ($apkRun.ExitCode -ne 0) {
     throw "La firma criptográfica del APK no pudo validarse."
 }
-$aabVerify = & jarsigner '-J-Duser.language=en' '-verify' $aab 2>&1
-if ($LASTEXITCODE -ne 0 -or (($aabVerify -join ' ') -notmatch 'jar verified')) {
+$aabRun = Invoke-Captured { & jarsigner '-J-Duser.language=en' '-verify' $aab }
+$aabVerify = $aabRun.Output
+if ($aabRun.ExitCode -ne 0 -or (($aabVerify -join ' ') -notmatch 'jar verified')) {
     throw "La firma JAR del Android App Bundle no pudo validarse."
 }
-$aabCert = & keytool '-J-Duser.language=en' '-printcert' '-jarfile' $aab 2>&1
-if ($LASTEXITCODE -ne 0) {
+$certRun = Invoke-Captured { & keytool '-J-Duser.language=en' '-printcert' '-jarfile' $aab }
+$aabCert = $certRun.Output
+if ($certRun.ExitCode -ne 0) {
     throw "No se pudo extraer el certificado de firma del Android App Bundle."
 }
 $apkLog = Join-Path $project 'build/fase5-apk-signer.tmp'
