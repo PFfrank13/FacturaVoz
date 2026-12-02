@@ -21,7 +21,9 @@ export default function ReceiptPrint({ doc, paper, downloads, actions }: {
   const money = (v: number) => fmtMoney(v, doc.currency);
   const qr = doc.qr ? qrSvg(doc.qr, { scale: ticket ? 3 : 4 }) : null;
   const warn = doc.fiscal && doc.env === "beta" ? "DOCUMENTO DE PRUEBA (SUNAT BETA) — SIN VALIDEZ TRIBUTARIA" : doc.fiscal && doc.status !== "accepted" ? "COMPROBANTE AÚN NO CONFIRMADO POR SUNAT" : !doc.fiscal ? "DOCUMENTO SIN VALIDEZ TRIBUTARIA" : "";
-  const legal = doc.fiscal ? `Representación impresa de la ${doc.title === "FACTURA ELECTRÓNICA" ? "Factura Electrónica" : "Boleta de Venta Electrónica"}. Consulte su validez en www.sunat.gob.pe` : "Nota de venta interna.";
+  // The legend comes from the document type (factura, boleta, nota de crédito o débito): lib/fiscal/representation.ts.
+  const legal = doc.legal;
+  const currencyName = doc.currency === "USD" ? "DÓLARES AMERICANOS (USD)" : doc.currency === "EUR" ? "EUROS (EUR)" : "SOLES (PEN)";
   const files = downloads?.xml ? (
     <p className="no-print mt-2"><a className="text-[#6a62e2] underline" href={downloads.xml}>Descargar XML</a>{downloads.cdr ? <> · <a className="text-[#6a62e2] underline" href={downloads.cdr}>Descargar CDR</a></> : null}</p>
   ) : null;
@@ -44,15 +46,17 @@ export default function ReceiptPrint({ doc, paper, downloads, actions }: {
           <p className="text-center font-bold">{doc.number}</p>
           {warn ? <p className="text-center font-bold">{warn}</p> : null}
           <hr className="my-1 border-dashed border-black" />
-          <p>Fecha: {fmtDate(doc.date)}</p>
+          <p>Fecha de emisión: {doc.dateTime || fmtDate(doc.date)}</p>
           <p>Cliente: {doc.client.name}</p>
           {doc.client.doc ? <p>{doc.client.docLabel}: {doc.client.doc}</p> : null}
-          <p>Pago: {doc.payment}</p>
+          {doc.client.address ? <p>Dirección: {doc.client.address}</p> : null}
+          <p>Moneda: {currencyName}</p>
+          {doc.noteRef ? <p className="font-bold">{doc.noteRef}</p> : null}
           <hr className="my-1 border-dashed border-black" />
           {doc.lines.map((l, k) => (
             <div key={k}>
               <p>{l.description}</p>
-              <p className="flex justify-between"><span>{qty(l.qty)} x {l.unitValue.toFixed(2)}</span><span>{l.amount.toFixed(2)}</span></p>
+              <p className="flex justify-between"><span>{qty(l.qty)}{l.unit ? ` ${l.unit}` : ""} x {l.unitPrice.toFixed(2)}</span><span>{l.gross.toFixed(2)}</span></p>
             </div>
           ))}
           <hr className="my-1 border-dashed border-black" />
@@ -60,6 +64,7 @@ export default function ReceiptPrint({ doc, paper, downloads, actions }: {
             <p key={t.label} className={`flex justify-between ${t.strong ? "font-bold" : ""}`}><span>{t.label}</span><span>{money(t.value)}</span></p>
           ))}
           {doc.legend ? <p className="mt-1">{doc.legend}</p> : null}
+          {doc.paymentLines.length ? <div className="mt-1">{doc.paymentLines.map((l, k) => <p key={k}>{k === 0 ? `Forma de pago: ${l}` : l}</p>)}</div> : null}
           {qr ? <div className="mt-2 flex justify-center" dangerouslySetInnerHTML={{ __html: qr }} /> : null}
           {doc.hash ? <p className="mt-1 break-all text-center">Valor resumen: {doc.hash}</p> : null}
           <p className="mt-1 text-center">{legal}</p>
@@ -96,15 +101,16 @@ export default function ReceiptPrint({ doc, paper, downloads, actions }: {
           <span className="text-[#6b7280]">Señor(es)</span><b>{doc.client.name}</b>
           {doc.client.doc ? (<><span className="text-[#6b7280]">{doc.client.docLabel}</span><b>{doc.client.doc}</b></>) : null}
           {doc.client.address ? (<><span className="text-[#6b7280]">Dirección</span><b>{doc.client.address}</b></>) : null}
-          <span className="text-[#6b7280]">Fecha de emisión</span><b>{fmtDate(doc.date)}</b>
-          <span className="text-[#6b7280]">Moneda</span><b>{doc.currency === "USD" ? "DÓLARES AMERICANOS (USD)" : "SOLES (PEN)"}</b>
-          <span className="text-[#6b7280]">Forma de pago</span><b>{doc.payment}</b>
+          <span className="text-[#6b7280]">Fecha de emisión</span><b>{doc.dateTime || fmtDate(doc.date)}</b>
+          <span className="text-[#6b7280]">Moneda</span><b>{currencyName}</b>
+          {doc.paymentLines.length ? (<><span className="text-[#6b7280]">Forma de pago</span><b>{doc.paymentLines.map((l, k) => <span key={k} className="block">{l}</span>)}</b></>) : null}
+          {doc.noteRef ? (<><span className="text-[#6b7280]">Referencia</span><b>{doc.noteRef}</b></>) : null}
         </div>
         <table className="mt-4 w-full text-[13px]">
-          <thead><tr className="bg-[#1e3a8a] text-left text-white"><th className="p-2">Cant.</th><th className="p-2">Unid.</th><th className="p-2">Descripción</th><th className="p-2 text-right">V. Unit.</th><th className="p-2 text-right">Importe</th></tr></thead>
+          <thead><tr className="bg-[#1e3a8a] text-left text-white"><th className="p-2">Cant.</th><th className="p-2">Unidad</th><th className="p-2">Descripción</th><th className="p-2 text-right" title="Valor unitario, sin impuestos">V. Unit.</th><th className="p-2 text-right" title="Precio de venta unitario, con impuestos">P. Unit.</th><th className="p-2 text-right" title="Valor de venta, sin impuestos">Importe</th></tr></thead>
           <tbody>
             {doc.lines.map((l, k) => (
-              <tr key={k} className="border-b border-[#e5e7eb]"><td className="p-2">{qty(l.qty)}</td><td className="p-2">{l.unit}</td><td className="p-2">{l.description}</td><td className="p-2 text-right">{money(l.unitValue)}</td><td className="p-2 text-right">{money(l.amount)}</td></tr>
+              <tr key={k} className="border-b border-[#e5e7eb]"><td className="p-2">{qty(l.qty)}</td><td className="p-2">{l.unit}</td><td className="p-2">{l.description}</td><td className="p-2 text-right">{money(l.unitValue)}</td><td className="p-2 text-right">{money(l.unitPrice)}</td><td className="p-2 text-right">{money(l.amount)}</td></tr>
             ))}
           </tbody>
         </table>

@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { amountLegend } from "@/lib/fiscal/words";
+import { amountInWords, customerDocLabel, displayDate, docTitle, emissionDateTime, legalLegend, noteReference, paymentLines, sunatQr, totalRows, unitLabel } from "@/lib/fiscal/representation";
 import { totalsOf } from "@/lib/publicbase";
 
 /**
@@ -47,28 +48,38 @@ export async function getPortal(token: string): Promise<Portal | null> {
   };
 }
 
-export type PrintLine = { qty: number; unit: string; description: string; unitValue: number; amount: number };
+export type PrintLine = { qty: number; unit: string; description: string; unitValue: number; amount: number;
+  /** Precio de venta unitario (con impuestos) y el importe que paga el cliente por la línea. */ unitPrice: number; gross: number };
 export type PrintDoc = {
   title: string;
   number: string;
   fiscal: boolean;
   env: string;
   status: string;
+  /** Catálogo 01: 01 factura · 03 boleta · 07 nota de crédito · 08 nota de débito ("" = nota de venta interna). */
+  docType: string;
   issuer: { name: string; trade: string; ruc: string; address: string; logoUrl: string | null };
-  client: { name: string; docLabel: string; doc: string; address: string };
+  client: { name: string; docLabel: string; doc: string; address: string; docType: string };
   date: string;
+  /** Fecha y hora de emisión como se envió (dd/mm/aaaa hh:mm). */
+  dateTime: string;
   currency: string;
   payment: string;
+  /** Contado, o Crédito + monto neto pendiente + cada cuota con su vencimiento. */
+  paymentLines: string[];
   lines: PrintLine[];
   totals: { label: string; value: number; strong?: boolean }[];
   legend: string;
   hash: string;
   qr: string | null;
+  /** «Representación impresa de la …». */
+  legal: string;
+  /** Notas: documento que modifica y motivo. */
+  noteRef: string;
   hasXml: boolean;
   hasCdr: boolean;
 };
 
-const DOC_LABEL: Record<string, string> = { "6": "RUC", "1": "DNI", "4": "C. EXTRANJERÍA", "7": "PASAPORTE" };
 const n = (v: unknown) => (typeof v === "number" ? v : Number(v ?? 0) || 0);
 
 /**
@@ -102,10 +113,14 @@ export async function buildPrintDoc(db: SupabaseClient, invoiceId: string, signL
     const igv = n(t.igv);
     const total = n(t.total);
     const rate = details.length ? n(details[0].porcentajeIgv) : 18;
+    const docType = String(fd.doc_type);
+    const currency = String(p.tipoMoneda ?? "PEN");
+    // Representación impresa SUNAT: built only with what was sent (lib/fiscal/representation.ts, same as the app).
     return {
-      title: fd.doc_type === "01" ? "FACTURA ELECTRÓNICA" : "BOLETA DE VENTA ELECTRÓNICA",
+      title: docTitle(docType),
       number: `${series}-${corr}`,
       fiscal: true,
+      docType,
       env: fd.env as string,
       status: fd.status as string,
       issuer: {
@@ -117,27 +132,26 @@ export async function buildPrintDoc(db: SupabaseClient, invoiceId: string, signL
       },
       client: {
         name: String(client.rznSocial ?? ""),
-        docLabel: DOC_LABEL[tipoDoc] ?? "DOC.",
+        docLabel: customerDocLabel(tipoDoc),
         doc: tipoDoc === "-" ? "" : String(client.numDoc ?? ""),
         address: String(((client.address ?? {}) as Record<string, unknown>).direccion ?? ""),
+        docType: tipoDoc,
       },
       date: isoDate,
-      currency: String(p.tipoMoneda ?? "PEN"),
-      payment: fp.tipo === "Credito" ? `Crédito${cuotas.length ? ` · vence ${String(cuotas[0].fechaPago ?? "").slice(0, 10)}` : ""}` : "Contado",
-      lines: details.map((d) => ({ qty: n(d.cantidad), unit: String(d.unidad ?? "NIU"), description: String(d.descripcion ?? ""), unitValue: n(d.mtoValorUnitario), amount: n(d.mtoValorVenta) })),
-      totals: [
-        ...(n(t.gravadas) > 0 ? [{ label: "Op. Gravada", value: n(t.gravadas) }] : []),
-        ...(n(t.exoneradas) > 0 ? [{ label: "Op. Exonerada", value: n(t.exoneradas) }] : []),
-        ...(n(t.inafectas) > 0 ? [{ label: "Op. Inafecta", value: n(t.inafectas) }] : []),
-        { label: `IGV (${rate}%)`, value: igv },
-        ...(n(t.icbper ?? p.icbper) > 0 ? [{ label: "ICBPER (bolsas)", value: n(t.icbper ?? p.icbper) }] : []),
-        { label: "IMPORTE TOTAL", value: total, strong: true },
-      ],
-      legend: String(fd.legend ?? ""),
+      dateTime: emissionDateTime(String(p.fechaEmision ?? "")),
+      currency,
+      payment: fp.tipo === "Credito" ? `Crédito${cuotas.length ? ` · vence ${displayDate(String(cuotas[0].fechaPago ?? ""))}` : ""}` : "Contado",
+      paymentLines: docType === "07" || docType === "08" ? [] : paymentLines(p, currency),
+      lines: details.map((d) => ({ qty: n(d.cantidad), unit: unitLabel(String(d.unidad ?? "NIU")), description: String(d.descripcion ?? ""), unitValue: n(d.mtoValorUnitario), amount: n(d.mtoValorVenta),
+        unitPrice: n(d.mtoPrecioUnitario), gross: Math.round(n(d.mtoPrecioUnitario) * n(d.cantidad) * 100) / 100 })),
+      totals: totalRows({ ...t, icbper: t.icbper ?? p.icbper }, rate),
+      legend: amountInWords(String(fd.legend ?? "")),
       hash: String(fd.hash ?? ""),
       // Anexo N.° 6 (Aspectos técnicos), num. 6.4 — 10 campos separados por "|" y corrección de errores nivel Q:
       // RUC|TIPO|SERIE|NÚMERO|IGV|TOTAL|FECHA|TIPO DOC ADQ.|NÚM. DOC ADQ.|VALOR RESUMEN (hash)
-      qr: [company.ruc, fd.doc_type, series, corr, igv.toFixed(2), total.toFixed(2), isoDate, tipoDoc, client.numDoc ?? "", String(fd.hash ?? "")].join("|"),
+      qr: sunatQr({ ruc: String(company.ruc ?? ""), docType, series, correlative: corr, igv, total, date: isoDate, customerDocType: tipoDoc, customerDoc: String(client.numDoc ?? ""), hash: String(fd.hash ?? "") }),
+      legal: legalLegend(docType),
+      noteRef: docType === "07" || docType === "08" ? noteReference(p) : "",
       hasXml: !!fd.xml,
       hasCdr: !!fd.cdr,
     };
@@ -149,22 +163,30 @@ export async function buildPrintDoc(db: SupabaseClient, invoiceId: string, signL
     title: "NOTA DE VENTA",
     number: inv.number as string,
     fiscal: false,
+    docType: "",
     env: "",
     status: inv.status as string,
     issuer: { name: org?.name ?? "", trade: org?.trade_name ?? "", ruc: org?.tax_id ?? "", address: org?.address ?? "", logoUrl },
-    client: { name: client?.name ?? "", docLabel: "Documento", doc: client?.tax_id ?? "", address: client?.address ?? "" },
+    client: { name: client?.name ?? "", docLabel: "Documento", doc: client?.tax_id ?? "", address: client?.address ?? "", docType: "" },
     date: inv.issue_date as string,
+    dateTime: displayDate(String(inv.issue_date ?? "")),
     currency: inv.currency as string,
-    payment: inv.due_date ? `Crédito · vence ${inv.due_date}` : "Contado",
-    lines: items.map((i) => ({ qty: i.quantity, unit: "", description: i.description, unitValue: i.unit_price, amount: Math.round(i.quantity * i.unit_price * 100) / 100 })),
+    payment: inv.due_date ? `Crédito · vence ${displayDate(String(inv.due_date))}` : "Contado",
+    paymentLines: [inv.due_date ? `Crédito · vence ${displayDate(String(inv.due_date))}` : "Contado"],
+    lines: items.map((i) => {
+      const gross = Math.round(i.unit_price * (1 + Number(inv.tax_rate ?? 0) / 100) * 100) / 100;
+      return { qty: i.quantity, unit: "", description: i.description, unitValue: i.unit_price, amount: Math.round(i.quantity * i.unit_price * 100) / 100, unitPrice: gross, gross: Math.round(gross * i.quantity * 100) / 100 };
+    }),
     totals: [
       { label: "Subtotal", value: tt.subtotal },
       { label: `Impuesto (${Number(inv.tax_rate)}%)`, value: tt.tax },
       { label: "TOTAL", value: tt.total, strong: true },
     ],
-    legend: amountLegend(tt.total, (inv.currency as string) === "USD" ? "USD" : "PEN"),
+    legend: amountInWords(amountLegend(tt.total, (inv.currency as string) === "USD" ? "USD" : "PEN")),
     hash: "",
     qr: null,
+    legal: "Documento interno: no es un comprobante de pago electrónico.",
+    noteRef: "",
     hasXml: false,
     hasCdr: false,
   };

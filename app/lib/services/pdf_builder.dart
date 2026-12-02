@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../logic/sunat_print.dart';
 import '../models.dart';
 
 const _ink = PdfColor.fromInt(0xFF142B39);
@@ -15,13 +16,6 @@ const _soft = PdfColor.fromInt(0xFFF2F8F8);
 double _d(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 Map<String, dynamic> _m(dynamic v) => v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
 
-String _docLabel(String t) => switch (t) {
-      '6' => 'RUC',
-      '1' => 'DNI',
-      '4' => 'C. EXTRANJERÍA',
-      '7' => 'PASAPORTE',
-      _ => 'DOC.',
-    };
 
 /// Marca del emisor para el PDF (v2.0): logo, plantilla y color. Todo opcional.
 class PdfBrand {
@@ -151,7 +145,7 @@ Future<Uint8List> buildInvoicePdf(InvoiceRecord inv, Profile issuer, {FiscalDoc?
             if (view.clientAddress.isNotEmpty) _kv('Dirección', view.clientAddress, st),
             _kv('Fecha de emisión', view.date, st),
             _kv('Moneda', view.currencyName, st),
-            if (view.paymentLine.isNotEmpty) _kv('Condición de pago', view.paymentLine, st),
+            if (view.paymentLines.isNotEmpty) _kv('Forma de pago', view.paymentLines.join('\n'), st),
           ]),
         ),
         pw.SizedBox(height: 17),
@@ -159,17 +153,19 @@ Future<Uint8List> buildInvoicePdf(InvoiceRecord inv, Profile issuer, {FiscalDoc?
         pw.Table(
           border: pw.TableBorder(horizontalInside: pw.BorderSide(color: _line, width: 0.5), bottom: pw.BorderSide(color: _line, width: 0.8)),
           columnWidths: {
-            0: const pw.FixedColumnWidth(26),
-            1: const pw.FixedColumnWidth(40),
-            2: const pw.FixedColumnWidth(42),
+            0: const pw.FixedColumnWidth(22),
+            1: const pw.FixedColumnWidth(36),
+            2: const pw.FixedColumnWidth(52),
             3: const pw.FlexColumnWidth(),
-            4: const pw.FixedColumnWidth(70),
-            5: const pw.FixedColumnWidth(74),
+            4: const pw.FixedColumnWidth(58),
+            5: const pw.FixedColumnWidth(58),
+            6: const pw.FixedColumnWidth(66),
           },
           children: [
             pw.TableRow(
               decoration: pw.BoxDecoration(color: accent),
-              children: [cell('#', head: true), cell('Cant.', head: true, right: true), cell('Unid.', head: true), cell('Descripción', head: true), cell('V. Unit.', head: true, right: true), cell('Importe', head: true, right: true)],
+              // V. Unit. = valor unitario sin impuestos · P. Unit. = precio de venta unitario con impuestos · Importe = valor de venta.
+              children: [cell('#', head: true), cell('Cant.', head: true, right: true), cell('Unidad', head: true), cell('Descripción', head: true), cell('V. Unit.', head: true, right: true), cell('P. Unit.', head: true, right: true), cell('Importe', head: true, right: true)],
             ),
             for (var k = 0; k < view.rows.length; k++)
               pw.TableRow(
@@ -180,6 +176,7 @@ Future<Uint8List> buildInvoicePdf(InvoiceRecord inv, Profile issuer, {FiscalDoc?
                 cell(view.rows[k].unit),
                 cell(view.rows[k].description),
                 cell(money(view.rows[k].unitValue, view.currency), right: true),
+                cell(view.rows[k].unitPrice == null ? '' : money(view.rows[k].unitPrice!, view.currency), right: true),
                 cell(money(view.rows[k].amount, view.currency), right: true),
               ]),
           ],
@@ -190,7 +187,7 @@ Future<Uint8List> buildInvoicePdf(InvoiceRecord inv, Profile issuer, {FiscalDoc?
           pw.Expanded(
             child: view.legend.isEmpty
                 ? pw.SizedBox()
-                : pw.Padding(padding: const pw.EdgeInsets.only(right: 16), child: pw.Text('SON: ${view.legend.replaceFirst('SON ', '')}', style: st(9, b: true))),
+                : pw.Padding(padding: const pw.EdgeInsets.only(right: 16), child: pw.Text(amountInWords(view.legend), style: st(9, b: true))),
           ),
           pw.SizedBox(
             width: 200,
@@ -201,7 +198,7 @@ Future<Uint8List> buildInvoicePdf(InvoiceRecord inv, Profile issuer, {FiscalDoc?
         ]),
         if (view.notes.isNotEmpty) ...[
           pw.SizedBox(height: 12),
-          pw.Text('Observaciones', style: st(8, color: _muted)),
+          pw.Text(view.notes.startsWith('Documento que modifica') ? 'Referencia' : 'Observaciones', style: st(8, color: _muted)),
           pw.Text(view.notes, style: st(9)),
         ],
         pw.SizedBox(height: 18),
@@ -241,12 +238,14 @@ pw.Widget _kv(String k, String v, pw.TextStyle Function(double, {bool b, PdfColo
 // ------------------------------------------------------------------ modelos de vista
 
 class _Row {
-  _Row(this.qty, this.unit, this.description, this.unitValue, this.amount);
+  _Row(this.qty, this.unit, this.description, this.unitValue, this.amount, [this.unitPrice]);
   final double qty;
   final String unit;
   final String description;
   final double unitValue;
   final double amount;
+  /// Precio de venta unitario con impuestos (lo que paga el cliente por unidad).
+  final double? unitPrice;
 }
 
 class _View {
@@ -264,7 +263,9 @@ class _View {
     required this.date,
     required this.currency,
     required this.currencyName,
-    required this.paymentLine,
+    required this.paymentLines,
+    this.docType = '',
+    this.customerDocType = '',
     required this.rows,
     required this.totalRows,
     required this.legend,
@@ -279,7 +280,9 @@ class _View {
 
   final String title, number, issuerName, issuerTrade, issuerRuc;
   final List<String> issuerLines;
-  final String clientName, clientDocLabel, clientDoc, clientAddress, date, currency, currencyName, paymentLine;
+  final String clientName, clientDocLabel, clientDoc, clientAddress, date, currency, currencyName;
+  final List<String> paymentLines;
+  final String docType, customerDocType;
   final List<_Row> rows;
   final List<(String, double, bool)> totalRows;
   final String legend, notes, footerNote, hash, statusLine, legalNote;
@@ -300,31 +303,18 @@ _View _fiscalView(FiscalDoc f) {
   final addr = _m(company['address']);
   final client = _m(p['client']);
   final cur = (p['tipoMoneda'] ?? 'PEN') as String;
-  final date = displayDate(((p['fechaEmision'] ?? '') as String).split('T').first);
   final isoDate = ((p['fechaEmision'] ?? '') as String).split('T').first;
   final details = ((p['details'] ?? []) as List).map(_m).toList();
   final t = f.totals;
   final igv = _d(t['igv']);
   final total = _d(t['total']);
-  final gravadas = _d(t['gravadas']);
-  final exoneradas = _d(t['exoneradas']);
-  final inafectas = _d(t['inafectas']);
   final rate = details.isNotEmpty ? _d(details.first['porcentajeIgv']) : 18;
   final accepted = f.status == 'accepted';
 
   final tipoDoc = (client['tipoDoc'] ?? '-') as String;
-  final qr = [
-    company['ruc'],
-    f.docType,
-    f.series,
-    f.correlative.toString().padLeft(8, '0'),
-    igv.toStringAsFixed(2),
-    total.toStringAsFixed(2),
-    isoDate,
-    tipoDoc,
-    client['numDoc'] ?? '',
-    f.hash, // valor resumen: campo 10 del QR (Anexo N.° 6, num. 6.4)
-  ].join('|');
+  // QR: Anexo N.° 6, num. 6.4 (10 campos; el último es el valor resumen).
+  final qr = sunatQr(ruc: '${company['ruc'] ?? ''}', docType: f.docType, series: f.series, correlative: f.correlative, igv: igv, total: total,
+      date: isoDate, customerDocType: tipoDoc, customerDoc: '${client['numDoc'] ?? ''}', hash: f.hash);
 
   final banners = <(String, PdfColor)>[];
   if (f.env == 'beta') banners.add(('DOCUMENTO DE PRUEBA (SUNAT BETA) — SIN VALIDEZ TRIBUTARIA', const PdfColor.fromInt(0xFFB91C1C)));
@@ -336,7 +326,9 @@ _View _fiscalView(FiscalDoc f) {
   }
 
   return _View(
-    title: f.typeName,
+    title: docTitle(f.docType),
+    docType: f.docType,
+    customerDocType: tipoDoc,
     number: f.number,
     issuerName: (company['razonSocial'] ?? '') as String,
     issuerTrade: (company['nombreComercial'] ?? '') as String,
@@ -346,52 +338,28 @@ _View _fiscalView(FiscalDoc f) {
       [addr['distrito'], addr['provincia'], addr['departamento']].where((e) => e != null && '$e'.isNotEmpty && '$e' != '-').join(' - '),
     ].where((e) => e.isNotEmpty).toList(),
     clientName: (client['rznSocial'] ?? '') as String,
-    clientDocLabel: _docLabel(tipoDoc),
+    clientDocLabel: customerDocLabel(tipoDoc),
     clientDoc: tipoDoc == '-' ? '' : (client['numDoc'] ?? '') as String,
     clientAddress: (_m(client['address'])['direccion'] ?? '') as String,
-    date: date,
+    date: emissionDateTime((p['fechaEmision'] ?? '') as String),
     currency: cur,
     currencyName: _currencyName(cur),
-    paymentLine: _paymentLine(p, cur),
+    paymentLines: f.docType == '07' || f.docType == '08' ? const [] : paymentLines(p, cur),
     rows: details
-        .map((d) => _Row(_d(d['cantidad']), (d['unidad'] ?? 'NIU') as String, (d['descripcion'] ?? '') as String, _d(d['mtoValorUnitario']), _d(d['mtoValorVenta'])))
+        .map((d) => _Row(_d(d['cantidad']), unitLabel((d['unidad'] ?? 'NIU') as String), (d['descripcion'] ?? '') as String, _d(d['mtoValorUnitario']), _d(d['mtoValorVenta']),
+            d['mtoPrecioUnitario'] == null ? null : _d(d['mtoPrecioUnitario'])))
         .toList(),
-    totalRows: [
-      if (gravadas > 0) ('Op. Gravada', gravadas, false),
-      if (exoneradas > 0) ('Op. Exonerada', exoneradas, false),
-      if (inafectas > 0) ('Op. Inafecta', inafectas, false),
-      ('IGV (${qtyText(rate.toDouble())}%)', igv, false),
-      ('IMPORTE TOTAL', total, true),
-    ],
+    // Op. gravada/exonerada/inafecta, IGV, ICBPER (bolsas) e importe total: siempre suma el total.
+    totalRows: totalRows({...t, 'icbper': t['icbper'] ?? p['icbper']}, rate.toDouble()),
     legend: f.legend,
-    notes: f.isCreditNote ? _noteReference(p) : '',
+    notes: f.docType == '07' || f.docType == '08' ? noteReference(p) : '',
     banners: banners,
     footerNote: '${f.number} · ${f.typeName}',
     qr: qr,
     hash: f.hash,
     statusLine: accepted ? 'Aceptada por SUNAT${f.sunatCode.isEmpty ? '' : ' (CDR ${f.sunatCode})'}' : fiscalStatusLabel(f.status),
-    legalNote: 'Representación impresa de la ${f.docType == '01' ? 'Factura Electrónica' : (f.isCreditNote ? 'Nota de Crédito Electrónica' : 'Boleta de Venta Electrónica')}. '
-        'Puede consultar su validez en https://www.sunat.gob.pe con los datos del código QR.',
+    legalNote: legalLegend(f.docType),
   );
-}
-
-/// Forma de pago tal como se envió a SUNAT (Contado / Crédito con sus cuotas).
-String _paymentLine(Map<String, dynamic> p, String cur) {
-  final fp = _m(p['formaPago']);
-  if ((fp['tipo'] ?? 'Contado') != 'Credito') return 'Contado';
-  final cuotas = ((p['cuotas'] ?? const []) as List).map(_m).toList();
-  if (cuotas.isEmpty) return 'Crédito';
-  final parts = [
-    for (final (i, c) in cuotas.indexed) 'Cuota ${i + 1}: ${money(_d(c['monto']), cur)} vence ${displayDate('${c['fechaPago'] ?? ''}'.split('T').first)}',
-  ];
-  return 'Crédito · ${parts.join(' · ')}';
-}
-
-/// "Documento que modifica: F001-00000012 · Motivo: …" a partir de la nota enviada a SUNAT.
-String _noteReference(Map<String, dynamic> p) {
-  final ref = ((p['numDocfectado'] ?? '') as String).split('-');
-  final shown = ref.length == 2 ? fiscalNumberOf(ref[0], int.tryParse(ref[1]) ?? 0) : (p['numDocfectado'] ?? '') as String;
-  return 'Documento que modifica: $shown · Motivo: ${p['desMotivo'] ?? ''}';
 }
 
 _View _internalView(InvoiceRecord inv, Profile issuer) {
@@ -411,8 +379,8 @@ _View _internalView(InvoiceRecord inv, Profile issuer) {
     date: displayDate(inv.issueDate),
     currency: inv.currency,
     currencyName: _currencyName(inv.currency),
-    paymentLine: '',
-    rows: inv.items.map((i) => _Row(i.quantity, '', i.description, round2(i.unitPrice), i.amount)).toList(),
+    paymentLines: const [],
+    rows: inv.items.map((i) => _Row(i.quantity, '', i.description, round2(i.unitPrice), i.amount, round2(i.unitPrice * (1 + inv.taxRate / 100)))).toList(),
     totalRows: [
       ('Subtotal', t.subtotal, false),
       ('${issuer.taxLabel.isEmpty ? 'Impuesto' : issuer.taxLabel} ($rate%)', t.tax, false),
@@ -423,4 +391,15 @@ _View _internalView(InvoiceRecord inv, Profile issuer) {
     banners: [('DOCUMENTO SIN VALIDEZ TRIBUTARIO — NO ES COMPROBANTE DE PAGO ELECTRÓNICO', const PdfColor.fromInt(0xFF4B5563))],
     footerNote: 'Documento interno · ${inv.number}',
   );
+}
+
+/// Lista de verificación SUNAT del PDF A4 que se imprimiría para [f] (vacía = completo). Para las pruebas.
+List<String> fiscalPdfMissing(FiscalDoc f) {
+  final v = _fiscalView(f);
+  return missingSunatElements(SunatPrint(
+    docType: v.docType, title: v.title, number: v.number, issuerName: v.issuerName, issuerRuc: v.issuerRuc,
+    issuerAddress: v.issuerLines.join(' '), date: v.date, customerName: v.clientName, customerDocType: v.customerDocType,
+    customerDoc: v.clientDoc, currency: v.currency, lines: [for (final r in v.rows) (qty: r.qty, unit: r.unit, description: r.description)],
+    totals: v.totalRows, words: amountInWords(v.legend), payment: v.paymentLines, qr: v.qr, hash: v.hash, legal: v.legalNote, noteRef: v.notes,
+  ));
 }

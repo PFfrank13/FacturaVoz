@@ -18,6 +18,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
 import '../../logic/escpos.dart';
+import '../../logic/sunat_print.dart';
 import '../../models.dart';
 import '../repo.dart';
 import 'printer_scope.dart';
@@ -117,6 +118,11 @@ class TicketData {
     required this.currency,
     this.legend = '',
     this.payment = '',
+    this.paymentLines = const [],
+    this.noteRef = '',
+    this.clientAddress = '',
+    this.docType = '',
+    this.customerDocType = '',
     this.qr,
     this.hash = '',
     this.footer = '',
@@ -124,6 +130,9 @@ class TicketData {
   });
 
   final String issuerName, issuerRuc, issuerAddress, title, number, date, clientName, clientDoc, currency, legend, payment, hash, footer, warning;
+  /// Forma de pago completa (crédito: monto pendiente y cuotas), documento que modifica (notas) y dirección del cliente.
+  final List<String> paymentLines;
+  final String noteRef, clientAddress, docType, customerDocType;
   final List<TicketLine> lines;
   final List<(String, double, bool)> totals;
   final String? qr;
@@ -144,33 +153,48 @@ TicketData ticketFromFiscal(FiscalDoc f) {
   final igv = _d(t['igv']);
   final total = _d(t['total']);
   final tipoDoc = (client['tipoDoc'] ?? '-') as String;
-  final fp = _m(p['formaPago']);
-  final cuotas = ((p['cuotas'] ?? const []) as List).map(_m).toList();
+  final details = ((p['details'] ?? const []) as List).map(_m).toList();
+  final rate = details.isNotEmpty ? _d(details.first['porcentajeIgv']) : 18.0;
+  final note = f.docType == '07' || f.docType == '08';
+  // Mismas reglas que el PDF A4 y la web (logic/sunat_print.dart).
   return TicketData(
     issuerName: (company['razonSocial'] ?? '') as String,
     issuerRuc: (company['ruc'] ?? '') as String,
-    issuerAddress: [addr['direccion'], addr['distrito']].where((e) => e != null && '$e'.isNotEmpty && '$e' != '-').join(' - '),
-    title: f.typeName,
+    issuerAddress: [addr['direccion'], [addr['distrito'], addr['provincia'], addr['departamento']].where((e) => e != null && '$e'.isNotEmpty && '$e' != '-').join(' - ')]
+        .where((e) => e != null && '$e'.isNotEmpty && '$e' != '-').join(' · '),
+    title: docTitle(f.docType),
+    docType: f.docType,
     number: f.number,
-    date: displayDate(iso),
+    date: emissionDateTime((p['fechaEmision'] ?? '') as String),
     clientName: (client['rznSocial'] ?? '') as String,
-    clientDoc: tipoDoc == '-' ? '' : '${tipoDoc == '6' ? 'RUC' : (tipoDoc == '1' ? 'DNI' : 'Doc.')} ${client['numDoc'] ?? ''}',
+    clientDoc: tipoDoc == '-' ? '' : '${customerDocLabel(tipoDoc)} ${client['numDoc'] ?? ''}',
+    customerDocType: tipoDoc,
+    clientAddress: (_m(client['address'])['direccion'] ?? '') as String,
     currency: cur,
-    lines: ((p['details'] ?? const []) as List).map(_m).map((d) => TicketLine(_d(d['cantidad']), (d['descripcion'] ?? '') as String, _d(d['mtoPrecioUnitario']), _d(d['mtoPrecioUnitario']) * _d(d['cantidad']))).toList(),
-    totals: [
-      if (_d(t['gravadas']) > 0) ('Op. gravada', _d(t['gravadas']), false),
-      if (_d(t['exoneradas']) > 0) ('Op. exonerada', _d(t['exoneradas']), false),
-      if (_d(t['inafectas']) > 0) ('Op. inafecta', _d(t['inafectas']), false),
-      ('IGV', igv, false),
-      ('TOTAL', total, true),
-    ],
-    legend: f.legend,
-    payment: fp['tipo'] == 'Credito' ? 'Crédito${cuotas.isNotEmpty ? ' · vence ${displayDate('${cuotas.first['fechaPago'] ?? ''}'.split('T').first)}' : ''}' : 'Contado',
-    qr: [company['ruc'], f.docType, f.series, f.correlative.toString().padLeft(8, '0'), igv.toStringAsFixed(2), total.toStringAsFixed(2), iso, tipoDoc, client['numDoc'] ?? '', f.hash].join('|'), // 10 campos; el último es el valor resumen
+    lines: details.map((d) => TicketLine(_d(d['cantidad']), (d['descripcion'] ?? '') as String, _d(d['mtoPrecioUnitario']), round2(_d(d['mtoPrecioUnitario']) * _d(d['cantidad'])))).toList(),
+    totals: totalRows({...t, 'icbper': t['icbper'] ?? p['icbper']}, rate),
+    legend: amountInWords(f.legend),
+    paymentLines: note ? const [] : paymentLines(p, cur),
+    payment: note ? '' : paymentLines(p, cur).first,
+    noteRef: note ? noteReference(p) : '',
+    qr: sunatQr(ruc: '${company['ruc'] ?? ''}', docType: f.docType, series: f.series, correlative: f.correlative, igv: igv, total: total,
+        date: iso, customerDocType: tipoDoc, customerDoc: '${client['numDoc'] ?? ''}', hash: f.hash), // 10 campos; el último es el valor resumen
     hash: f.hash,
-    footer: 'Representación impresa de la ${f.typeName.toLowerCase()}. Consulte su validez en www.sunat.gob.pe',
+    footer: legalLegend(f.docType),
     warning: f.env == 'beta' ? 'PRUEBA (SUNAT BETA) - SIN VALIDEZ' : (f.status == 'accepted' ? '' : 'AÚN NO ACEPTADO POR SUNAT'),
   );
+}
+
+/// Lista de verificación SUNAT del ticket que se imprimiría para [f] (vacía = completo). Para las pruebas.
+List<String> fiscalTicketMissing(FiscalDoc f) {
+  final d = ticketFromFiscal(f);
+  final doc = d.clientDoc.split(' ');
+  return missingSunatElements(SunatPrint(
+    docType: d.docType, title: d.title, number: d.number, issuerName: d.issuerName, issuerRuc: d.issuerRuc, issuerAddress: d.issuerAddress,
+    date: d.date, customerName: d.clientName, customerDocType: d.customerDocType, customerDoc: doc.isEmpty ? '' : doc.last, currency: d.currency,
+    lines: [for (final l in d.lines) (qty: l.qty, unit: 'u', description: l.description)], totals: d.totals, words: d.legend,
+    payment: d.paymentLines, qr: d.qr, hash: d.hash, legal: d.footer, noteRef: d.noteRef,
+  ));
 }
 
 /// Nota de venta interna (sin comprobante electrónico): se marca SIN VALIDEZ TRIBUTARIA.
@@ -244,9 +268,12 @@ Uint8List buildEscPosTicket(TicketData d, {required int width, Raster? logo, boo
   e.wrap(d.title, a: 1, b: true);
   e.text(d.number, a: 1, b: true, big: width == 80);
   e.line();
-  e.text('Fecha: ${d.date}');
+  e.text('Fecha de emisión: ${d.date}');
   if (d.clientName.isNotEmpty && d.clientName != '—') e.wrap('Cliente: ${d.clientName}');
   if (d.clientDoc.isNotEmpty) e.text(d.clientDoc);
+  if (d.clientAddress.isNotEmpty) e.wrap('Dirección: ${d.clientAddress}');
+  e.text('Moneda: ${d.currency == 'USD' ? 'DÓLARES' : d.currency == 'EUR' ? 'EUROS' : 'SOLES'}');
+  if (d.noteRef.isNotEmpty) e.wrap(d.noteRef, b: true);
   e.line();
   for (final l in d.lines) {
     e.wrap(l.description);
@@ -260,7 +287,13 @@ Uint8List buildEscPosTicket(TicketData d, {required int width, Raster? logo, boo
     e.feed();
     e.wrap(d.legend.startsWith('SON') ? d.legend : 'SON: ${d.legend}');
   }
-  if (d.payment.isNotEmpty) e.text('Forma de pago: ${d.payment}');
+  if (d.paymentLines.isNotEmpty) {
+    for (final (i, l) in d.paymentLines.indexed) {
+      e.wrap(i == 0 ? 'Forma de pago: $l' : l);
+    }
+  } else if (d.payment.isNotEmpty) {
+    e.text('Forma de pago: ${d.payment}');
+  }
   if (d.qr != null) {
     e.feed();
     if (nativeQr) {
@@ -304,9 +337,12 @@ Future<Uint8List> buildTicketPdf(TicketData d, {required int width, Uint8List? l
       pw.Text(d.title, textAlign: pw.TextAlign.center, style: st(b: true)),
       pw.Text(d.number, textAlign: pw.TextAlign.center, style: st(b: true, size: fs + 2)),
       pw.Divider(thickness: 0.5),
-      pw.Text('Fecha: ${d.date}', style: st()),
+      pw.Text('Fecha de emisión: ${d.date}', style: st()),
       if (d.clientName.isNotEmpty && d.clientName != '—') pw.Text('Cliente: ${d.clientName}', style: st()),
       if (d.clientDoc.isNotEmpty) pw.Text(d.clientDoc, style: st()),
+      if (d.clientAddress.isNotEmpty) pw.Text('Dirección: ${d.clientAddress}', style: st()),
+      pw.Text('Moneda: ${d.currency == 'USD' ? 'DÓLARES' : d.currency == 'EUR' ? 'EUROS' : 'SOLES'}', style: st()),
+      if (d.noteRef.isNotEmpty) pw.Text(d.noteRef, style: st(b: true)),
       pw.Divider(thickness: 0.5),
       for (final l in d.lines) ...[
         pw.Text(l.description, style: st()),
@@ -315,7 +351,10 @@ Future<Uint8List> buildTicketPdf(TicketData d, {required int width, Uint8List? l
       pw.Divider(thickness: 0.5),
       for (final t in d.totals) pw.Row(children: [pw.Expanded(child: pw.Text(t.$1, style: st(b: t.$3))), pw.Text(m(t.$2), style: st(b: t.$3))]),
       if (d.legend.isNotEmpty) pw.Padding(padding: const pw.EdgeInsets.only(top: 4), child: pw.Text(d.legend.startsWith('SON') ? d.legend : 'SON: ${d.legend}', style: st())),
-      if (d.payment.isNotEmpty) pw.Text('Forma de pago: ${d.payment}', style: st()),
+      if (d.paymentLines.isNotEmpty)
+        for (final (i, l) in d.paymentLines.indexed) pw.Text(i == 0 ? 'Forma de pago: $l' : l, style: st())
+      else if (d.payment.isNotEmpty)
+        pw.Text('Forma de pago: ${d.payment}', style: st()),
       if (d.qr != null)
         pw.Padding(
           padding: const pw.EdgeInsets.symmetric(vertical: 6),

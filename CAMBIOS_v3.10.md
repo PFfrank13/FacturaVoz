@@ -50,3 +50,28 @@ F2 buscar · F4 cobrar · F6 efectivo · F7 Yape · F8 Plin · F9 tarjeta · F10
 - **App:** versión 3.10.0 (24).
 
 Comparativa completa con EasyPOS y lo que falta, con su plan: `docs/COMPARATIVA_EASYPOS.md`.
+
+---
+
+# 3.10.1 — «+ Registrar merma» (app y web iguales)
+- Botón **+ Registrar merma** arriba a la derecha: en la web junto a «En vivo», en la app en la barra superior.
+- Ventana con el diseño de la interfaz (claro u oscuro) y cuatro campos: **Producto** (buscador por nombre o código,
+  muestra el stock), **Cantidad** (no deja pasar más que el stock disponible), **Motivo** (Vencido, Roto / Dañado,
+  Robo / Extravío, Consumo interno) y **Observación / nota** opcional. Antes de guardar dice cuánto baja el stock y la
+  pérdida en soles.
+- Al guardar, la base descuenta el stock y registra la fecha y el costo unitario del producto en un solo paso (sin
+  duplicar si se reintenta). «Merma de este mes» y «Últimas mermas» se actualizan al instante.
+
+# 3.10.2 — Boleta y factura según SUNAT (app y web, A4 y ticket)
+Revisado contra la representación impresa que exige SUNAT; las cuatro plantillas (PDF A4 de la app, ticket térmico
+de la app, A4 y ticket de la web) usan las mismas reglas (`app/lib/logic/sunat_print.dart` y
+`backend/src/lib/fiscal/representation.ts`) y una lista de verificación probada.
+- **Corregido:** en la web, la nota de crédito se imprimía como «BOLETA DE VENTA ELECTRÓNICA» y sin el documento que
+  modifica. Ahora: «NOTA DE CRÉDITO ELECTRÓNICA», «Documento que modifica: Factura F001-00000012 · Motivo (01): …».
+- **Corregido:** en la app (PDF y ticket) faltaba el **ICBPER** (impuesto a las bolsas): Gravada + IGV no sumaba el
+  total impreso.
+- Fecha **y hora** de emisión; unidad de medida en palabras (UNIDAD, KILOGRAMO, SERVICIO); valor unitario **y**
+  precio unitario en el A4; moneda en el ticket; dirección del cliente.
+- Factura a crédito: **monto neto pendiente de pago** y cada **cuota con su fecha de vencimiento**.
+- Importe en letras con «SON:», QR de 10 campos con valor resumen, leyenda «Representación impresa de la …» según el
+  tipo de comprobante.
