@@ -43,7 +43,7 @@ jobs:
         if: env.HAS_SIGNING != 'true'
         run: echo "::notice::Faltan los secretos de firma de Android; no se publicó ninguna versión."
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.HAS_SIGNING == 'true'
         with:
           persist-credentials: false
